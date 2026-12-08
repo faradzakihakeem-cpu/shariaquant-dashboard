@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShariaQuant — Tail-Risk & Backtesting Dashboard (IDX)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      background-color: #020617;
+      color: #f8fafc;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    input[type="date"] {
+      color-scheme: dark;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- HEADER & FILTER SAHAM -->
+  <header class="sticky top-0 z-30 bg-slate-950/90 backdrop-blur border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          <h1 class="text-xl font-bold tracking-tight text-white">ShariaQuant <span class="text-emerald-400">IDX</span></h1>
+          <span class="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">VaR 99% &bull; ES &bull; Stress Test</span>
+        </div>
+        <p class="text-xs text-slate-400 mt-1">Quantitative Tail-Risk Analytics — Bank Umum Syariah Tercatat di BEI (Modal Awal Rp100 Juta)</p>
+      </div>
+
+      <!-- Tombol Pilih Emiten -->
+      <div class="flex flex-wrap items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800" id="ticker-tabs">
+        <button data-ticker="ALL" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-emerald-500 text-slate-950">ALL (4 Bank)</button>
+        <button data-ticker="PNBS" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800">PNBS</button>
+        <button data-ticker="BTPS" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800">BTPS</button>
+        <button data-ticker="BRIS" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800">BRIS</button>
+        <button data-ticker="BANK" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800">BANK</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- STRIP HARGA CLOSE HARIAN & TANGGAL -->
+  <section class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 mt-5">
+    <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="flex items-center gap-2">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Harga Close Harian (IDX)
+          </h2>
+          <span class="text-[11px] text-slate-500 hidden sm:inline">&bull; Klik kartu untuk filter emiten</span>
+        </div>
+        <span id="market-close-date" class="text-xs font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
+          Memuat tanggal...
+        </span>
+      </div>
+      <div id="daily-close-cards" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+    </div>
+  </section>
+
+  <!-- KONTEN UTAMA -->
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 flex-1">
+
+    <!-- Alert jika data.json belum ada / format lama -->
+    <div id="error-banner" class="hidden bg-rose-500/10 border border-rose-500/30 text-rose-300 rounded-xl p-4 text-xs"></div>
+
+    <!-- 4 KARTU KPI UTAMA -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <!-- KPI 1: VaR 99% -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
+        <div class="text-xs text-slate-400 font-medium">99% Value at Risk (1-Day VaR)</div>
+        <div id="kpi-var-pct" class="text-2xl font-bold text-rose-400 mt-1.5">-</div>
+        <div id="kpi-var-idr" class="text-xs font-mono text-slate-300 mt-1">-</div>
+        <div class="text-[11px] text-slate-500 mt-2">Batas kerugian maksimum pada CI 99%</div>
+      </div>
+
+      <!-- KPI 2: Expected Shortfall -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
+        <div class="text-xs text-slate-400 font-medium">99% Expected Shortfall (CVaR)</div>
+        <div id="kpi-es-pct" class="text-2xl font-bold text-amber-400 mt-1.5">-</div>
+        <div id="kpi-es-idr" class="text-xs font-mono text-slate-300 mt-1">-</div>
+        <div class="text-[11px] text-slate-500 mt-2">Rata-rata kerugian saat melewati VaR 99%</div>
+      </div>
+
+      <!-- KPI 3: Historical Worst -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
+        <div class="text-xs text-slate-400 font-medium">Maximum Historical Loss</div>
+        <div id="kpi-worst-pct" class="text-2xl font-bold text-purple-400 mt-1.5">-</div>
+        <div id="kpi-worst-idr" class="text-xs font-mono text-slate-300 mt-1">-</div>
+        <div class="text-[11px] text-slate-500 mt-2">Penurunan harian terdalam sejak 2021</div>
+      </div>
+
+      <!-- KPI 4: Kupiec POF Backtest -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
+        <div class="flex items-center justify-between">
+          <span class="text-xs text-slate-400 font-medium">Kupiec POF Backtest (250d)</span>
+          <span id="kpi-pass-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">-</span>
+        </div>
+        <div id="kpi-violations" class="text-2xl font-bold text-sky-400 mt-1.5">-</div>
+        <div id="kpi-lr" class="text-xs font-mono text-slate-300 mt-1">-</div>
+        <div class="text-[11px] text-slate-500 mt-2">Batas kritis Chi-Square (&alpha;=5%): 3.841</div>
+      </div>
+    </section>
+
+    <!-- GRAFIK ROLLING BACKTEST (TERBALIK KE BAWAH DARI 0% + FILTER TANGGAL) -->
+    <section class="bg-slate-900/80 border border-slate-800 rounded-xl p-5">
+      <div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 mb-4">
+        <div>
+          <h2 id="chart-title" class="text-sm font-bold text-white">250-Day Rolling VaR 99% vs Realized Daily Loss (%)</h2>
+          <p id="chart-subtitle" class="text-xs text-slate-400 mt-0.5">Visualisasi terbalik dari 0%: garis merah putus-putus menunjukkan batas VaR 99%, lonjakan ke bawah melewati garis menandakan pelanggaran (violation).</p>
+          <span id="chart-meta" class="inline-block text-[11px] font-mono text-emerald-400 mt-1.5"></span>
+        </div>
+
+        <!-- Kontrol Filter Rentang Tanggal Grafik -->
+        <div class="flex flex-col sm:flex-row flex-wrap items-start sm:items-center gap-2">
+          <div class="flex items-center gap-1 bg-slate-950/90 p-1 rounded-lg border border-slate-800" id="chart-range-tabs">
+            <button data-range="LATEST_YEAR" id="btn-latest-year" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition bg-emerald-500 text-slate-950">Tahun Terbaru</button>
+            <button data-range="6M" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">6 Bulan</button>
+            <button data-range="3M" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">3 Bulan</button>
+            <button data-range="ALL" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">Semua</button>
+          </div>
+
+          <div class="flex items-center gap-1.5 bg-slate-950/90 px-2.5 py-1 rounded-lg border border-slate-800 text-[11px]">
+            <span class="text-slate-500">Dari</span>
+            <input type="date" id="chart-start-date" class="bg-transparent text-slate-200 font-mono text-[11px] focus:outline-none cursor-pointer" />
+            <span class="text-slate-600">&ndash;</span>
+            <input type="date" id="chart-end-date" class="bg-transparent text-slate-200 font-mono text-[11px] focus:outline-none cursor-pointer" />
+          </div>
+        </div>
+      </div>
+
+      <div class="relative h-72 sm:h-80 w-full">
+        <canvas id="backtestChart"></canvas>
+      </div>
+    </section>
+
+    <!-- TABEL SCORECARD & STRESS TESTING (PERSENTASE SAJA) -->
+    <section class="bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-bold text-white">Quantitative Tail-Risk &amp; Market Crash Stress Testing</h2>
+          <p class="text-xs text-slate-400 mt-0.5">Simulasi dampak penurunan pasar (-5%, -10%, -15%, -20% market value) berbasis sensitivitas volatilitas emiten</p>
+        </div>
+        <span id="generated-at" class="text-[11px] font-mono text-slate-500"></span>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-950/80 text-slate-400 border-b border-slate-800 text-[11px] font-semibold">
+              <th class="py-3 px-4">Emiten</th>
+              <th class="py-3 px-4">Harga Close</th>
+              <th class="py-3 px-4">Tanggal</th>
+              <th class="py-3 px-4 text-right">VaR (99%)</th>
+              <th class="py-3 px-4 text-right">Expected Shortfall (99%)</th>
+              <th class="py-3 px-4 text-right">Maximum Historical Loss</th>
+              <th class="py-3 px-4 text-right">VaR Violations</th>
+              <th class="py-3 px-4 text-right text-amber-400/90">Stress Scenario (-5%)</th>
+              <th class="py-3 px-4 text-right text-orange-400/90">Stress Scenario (-10%)</th>
+              <th class="py-3 px-4 text-right text-rose-400/90">Stress Scenario (-15%)</th>
+              <th class="py-3 px-4 text-right text-red-500">Stress Scenario (-20%)</th>
+            </tr>
+          </thead>
+          <tbody id="scorecard-body" class="divide-y divide-slate-800/70"></tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-slate-800/80 py-6 text-center text-xs text-slate-500 space-y-1.5">
+    <div>ShariaQuant Analytics &bull; Data Historis Yahoo Finance (IDX) &bull; Pembaruan Harian Otomatis</div>
+    <div class="text-slate-400 font-medium">
+      Designed &amp; Developed by <span class="text-emerald-400 font-semibold">Faradzaki Rahman Rayhan Hakeem</span>
+    </div>
+  </footer>
+
+  <script>
+    let globalData = null;
+    let activeTicker = 'ALL';
+    let chartRangeMode = 'LATEST_YEAR'; // Default: Tahun Terbaru
+    let chartInstance = null;
+
+    function formatIDR(val) {
+      if (val === undefined || val === null || isNaN(val)) return '-';
+      const sign = val < 0 ? '-' : '';
+      const abs = Math.round(Math.abs(val)).toLocaleString('id-ID');
+      return `${sign}Rp${abs}`;
+    }
+
+    function setActiveTicker(ticker) {
+      activeTicker = ticker;
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const isSelected = btn.dataset.ticker === ticker;
+        btn.className = isSelected
+          ? 'tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-emerald-500 text-slate-950'
+          : 'tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800';
+      });
+      renderDashboard();
+    }
+
+    function setChartRangeMode(mode) {
+      chartRangeMode = mode;
+      document.querySelectorAll('.range-btn').forEach(btn => {
+        const isSelected = btn.dataset.range === mode;
+        btn.className = isSelected
+          ? 'range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition bg-emerald-500 text-slate-950'
+          : 'range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800';
+      });
+      if (globalData) renderChart(globalData);
+    }
+
+    function renderDailyCloseCards(data) {
+      const dateEl = document.getElementById('market-close-date');
+      const gridEl = document.getElementById('daily-close-cards');
+      const latestDate = data.allSummary?.latestDate || Object.values(data.stocks)[0]?.lastDate || '-';
+      dateEl.textContent = 'Close: ' + latestDate;
+
+      gridEl.innerHTML = Object.values(data.stocks).map(s => {
+        const change = Number(s.dailyChangePct ?? 0);
+        const isUp = change >= 0;
+        const badgeColor = isUp ? 'text-emerald-400' : 'text-rose-400';
+        const sign = isUp ? '+' : '';
+        const isSelected = activeTicker === s.ticker;
+        const borderClass = isSelected
+          ? 'border-emerald-500/70 bg-slate-900'
+          : 'border-slate-800/80 bg-slate-950/70 hover:border-slate-700';
+
+        return `
+          <button onclick="setActiveTicker('${s.ticker}')" class="text-left ${borderClass} border rounded-lg p-3 transition cursor-pointer">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sm text-white">${s.ticker}</span>
+              <span class="text-xs font-mono ${badgeColor}">${sign}${change.toFixed(2)}%</span>
+            </div>
+            <div class="text-lg font-bold text-slate-100 mt-1">${s.lastCloseFormatted || '-'}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">${s.lastDate || '-'}</div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderKPIs(data) {
+      const passBadge = document.getElementById('kpi-pass-badge');
+
+      if (activeTicker === 'ALL') {
+        const s = data.allSummary;
+        document.getElementById('kpi-var-pct').textContent = `${s.varPct}%`;
+        document.getElementById('kpi-var-idr').textContent = formatIDR(s.varIdr);
+        document.getElementById('kpi-es-pct').textContent = `${s.esPct}%`;
+        document.getElementById('kpi-es-idr').textContent = formatIDR(s.esIdr);
+        document.getElementById('kpi-worst-pct').textContent = `${s.worstPct}%`;
+        document.getElementById('kpi-worst-idr').textContent = formatIDR(s.worstIdr);
+        document.getElementById('kpi-violations').textContent = s.violationsAvg;
+        document.getElementById('kpi-lr').textContent = `Exceedance rate: ${s.pHat}%`;
+        passBadge.textContent = s.passLabel;
+        passBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+      } else {
+        const s = data.stocks[activeTicker];
+        document.getElementById('kpi-var-pct').textContent = `${s.varPct}%`;
+        document.getElementById('kpi-var-idr').textContent = formatIDR(s.varIdr);
+        document.getElementById('kpi-es-pct').textContent = `${s.esPct}%`;
+        document.getElementById('kpi-es-idr').textContent = formatIDR(s.esIdr);
+        document.getElementById('kpi-worst-pct').textContent = `${s.worstPct}%`;
+        document.getElementById('kpi-worst-idr').textContent = formatIDR(s.worstIdr);
+        document.getElementById('kpi-violations').textContent = `${s.violations} / ${s.testDays} hari`;
+        document.getElementById('kpi-lr').textContent = `LR POF: ${s.lrPof} (p̂: ${s.pHat}%)`;
+
+        if (s.pass) {
+          passBadge.textContent = 'PASS';
+          passBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+        } else {
+          passBadge.textContent = 'FAIL';
+          passBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30';
+        }
+      }
+    }
+
+    function filterBacktestSeries(fullSeries) {
+      if (!fullSeries || fullSeries.length === 0) return [];
+      const minDate = fullSeries[0].date;
+      const maxDate = fullSeries[fullSeries.length - 1].date;
+      const latestYear = maxDate.slice(0, 4);
+
+      const latestYearBtn = document.getElementById('btn-latest-year');
+      if (latestYearBtn) {
+        latestYearBtn.textContent = `Tahun Terbaru (${latestYear})`;
+      }
+
+      const startInput = document.getElementById('chart-start-date');
+      const endInput = document.getElementById('chart-end-date');
+      startInput.min = minDate;
+      startInput.max = maxDate;
+      endInput.min = minDate;
+      endInput.max = maxDate;
+
+      let filtered = fullSeries;
+
+      if (chartRangeMode === 'LATEST_YEAR') {
+        filtered = fullSeries.filter(d => d.date.startsWith(latestYear));
+        if (filtered.length < 2) filtered = fullSeries.slice(-250);
+      } else if (chartRangeMode === '6M') {
+        const dt = new Date(maxDate + 'T00:00:00');
+        dt.setMonth(dt.getMonth() - 6);
+        const cutoff = dt.toISOString().slice(0, 10);
+        filtered = fullSeries.filter(d => d.date >= cutoff);
+      } else if (chartRangeMode === '3M') {
+        const dt = new Date(maxDate + 'T00:00:00');
+        dt.setMonth(dt.getMonth() - 3);
+        const cutoff = dt.toISOString().slice(0, 10);
+        filtered = fullSeries.filter(d => d.date >= cutoff);
+      } else if (chartRangeMode === 'CUSTOM') {
+        const sVal = startInput.value || minDate;
+        const eVal = endInput.value || maxDate;
+        filtered = fullSeries.filter(d => d.date >= sVal && d.date <= eVal);
+      }
+
+      if (filtered.length > 0 && chartRangeMode !== 'CUSTOM') {
+        startInput.value = filtered[0].date;
+        endInput.value = filtered[filtered.length - 1].date;
+      }
+
+      return filtered;
+    }
+
+    function renderChart(data) {
+      const targetTicker = activeTicker === 'ALL' ? 'BRIS' : activeTicker;
+      const stock = data.stocks[targetTicker];
+      if (!stock || !stock.backtestSeries) return;
+
+      const series = filterBacktestSeries(stock.backtestSeries);
+
+      document.getElementById('chart-title').textContent =
+        activeTicker === 'ALL'
+          ? `250-Day Rolling VaR 99% vs Realized Loss — Benchmark ${stock.ticker} (${stock.name})`
+          : `250-Day Rolling VaR 99% vs Realized Loss — ${stock.ticker} (${stock.name})`;
+
+      const rangeText = series.length > 0
+        ? `Periode: ${series[0].date} s/d ${series[series.length - 1].date} (${series.length} hari bursa)`
+        : 'Tidak ada data pada rentang tanggal ini';
+
+      document.getElementById('chart-meta').textContent =
+        `${rangeText} • Close Terakhir: ${stock.lastCloseFormatted || '-'}`;
+
+      const labels = series.map(d => d.date);
+      // Nilai dibuat negatif agar grafik terbalik mengarah ke bawah dari garis 0%
+      const lossData = series.map(d => -Math.abs(d.lossPct));
+      const varData = series.map(d => -Math.abs(d.varPct));
+      const pointRadii = series.map(d => d.violation ? 3.5 : 0);
+      const pointColors = series.map(d => d.violation ? '#F43F5E' : (stock.color || '#38BDF8'));
+
+      const ctx = document.getElementById('backtestChart').getContext('2d');
+      if (chartInstance) chartInstance.destroy();
+
+      chartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: 'Realized Daily Loss (%)',
+              data: lossData,
+              borderColor: stock.color || '#38BDF8',
+              backgroundColor: 'rgba(56, 189, 248, 0.14)',
+              borderWidth: 1.6,
+              pointRadius: pointRadii,
+              pointHoverRadius: 4,
+              pointBackgroundColor: pointColors,
+              pointBorderColor: pointColors,
+              fill: true,
+              tension: 0.15
+            },
+            {
+              label: 'Rolling 99% VaR Threshold (%)',
+              data: varData,
+              borderColor: '#F43F5E',
+              borderWidth: 1.6,
+              borderDash: [5, 4],
+              pointRadius: 0,
+              fill: false,
+              tension: 0.15
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: {
+              labels: { color: '#cbd5e1', font: { size: 11 } }
+            },
+            tooltip: {
+              callbacks: {
+                label: ctx => `${ctx.dataset.label}: ${Number(ctx.parsed.y).toFixed(2)}%`
+              }
+            }
+          },
+          scales: {
+            x: {
+              ticks: { color: '#64748b', maxTicksLimit: 10, font: { size: 10 } },
+              grid: { color: 'rgba(30, 41, 59, 0.5)' }
+            },
+            y: {
+              max: 0,
+              ticks: {
+                color: '#94a3b8',
+                font: { size: 10 },
+                callback: v => v + '%'
+              },
+              grid: { color: 'rgba(30, 41, 59, 0.5)' }
+            }
+          }
+        }
+      });
+    }
+
+    function renderScorecard(data) {
+      const tbody = document.getElementById('scorecard-body');
+      document.getElementById('generated-at').textContent = `Updated: ${data.generatedAt || '-'}`;
+
+      tbody.innerHTML = Object.values(data.stocks).map(s => {
+        const change = Number(s.dailyChangePct ?? 0);
+        const sign = change >= 0 ? '+' : '';
+        const changeColor = change >= 0 ? 'text-emerald-400' : 'text-rose-400';
+
+        // Faktor sensitivitas volatilitas emiten terhadap guncangan pasar (benchmark sigma 2.0%)
+        const volSensitivity = s.sigma ? (s.sigma / 0.02) : 1.0;
+        const calcStress = (marketDropPct) => {
+          const impact = Math.max(-99.0, -(marketDropPct * volSensitivity));
+          return `${impact.toFixed(2)}%`;
+        };
+
+        return `
+          <tr onclick="setActiveTicker('${s.ticker}')" class="hover:bg-slate-800/50 cursor-pointer transition">
+            <td class="py-3 px-4 font-bold text-white">
+              <div>${s.ticker}</div>
+              <div class="text-[11px] font-normal text-slate-400">${s.name}</div>
+            </td>
+            <td class="py-3 px-4 font-mono">
+              <div class="font-bold text-slate-100">${s.lastCloseFormatted || '-'}</div>
+              <div class="text-[11px] ${changeColor}">${sign}${change.toFixed(2)}%</div>
+            </td>
+            <td class="py-3 px-4 font-mono text-slate-300">${s.lastDate || '-'}</td>
+            <td class="py-3 px-4 text-right font-mono text-rose-400">${s.varPct}%</td>
+            <td class="py-3 px-4 text-right font-mono text-amber-400">${s.esPct}%</td>
+            <td class="py-3 px-4 text-right font-mono text-purple-400">${s.worstPct}%</td>
+            <td class="py-3 px-4 text-right font-mono text-sky-400">${s.violations} (${s.pHat}%)</td>
+            <td class="py-3 px-4 text-right font-mono text-amber-300">${calcStress(5)}</td>
+            <td class="py-3 px-4 text-right font-mono text-orange-400">${calcStress(10)}</td>
+            <td class="py-3 px-4 text-right font-mono text-rose-400">${calcStress(15)}</td>
+            <td class="py-3 px-4 text-right font-mono font-semibold text-red-500">${calcStress(20)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderDashboard() {
+      if (!globalData) return;
+      renderDailyCloseCards(globalData);
+      renderKPIs(globalData);
+      renderChart(globalData);
+      renderScorecard(globalData);
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => setActiveTicker(btn.dataset.ticker));
+    });
+
+    document.querySelectorAll('.range-btn').forEach(btn => {
+      btn.addEventListener('click', () => setChartRangeMode(btn.dataset.range));
+    });
+
+    ['chart-start-date', 'chart-end-date'].forEach(id => {
+      document.getElementById(id).addEventListener('change', () => {
+        chartRangeMode = 'CUSTOM';
+        document.querySelectorAll('.range-btn').forEach(btn => {
+          btn.className = 'range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800';
+        });
+        if (globalData) renderChart(globalData);
+      });
+    });
+
+    fetch('data.json?t=' + Date.now())
+      .then(res => {
+        if (!res.ok) throw new Error('File data.json tidak ditemukan.');
+        return res.json();
+      })
+      .then(data => {
+        globalData = data;
+        if (!Object.values(data.stocks)[0]?.lastCloseFormatted) {
+          const banner = document.getElementById('error-banner');
+          banner.classList.remove('hidden');
+          banner.textContent = 'Catatan: File data.json masih memakai versi lama. Jalankan ulang "py -3.12 generate_data.py" di terminal VS Code agar Harga Close Harian & Tanggal muncul.';
+        }
+        renderDashboard();
+      })
+      .catch(err => {
+        const banner = document.getElementById('error-banner');
+        banner.classList.remove('hidden');
+        banner.textContent = 'Gagal memuat data.json: ' + err.message + ' Pastikan kamu menjalankan "py -3.12 generate_data.py" dan membuka web lewat Live Server.';
+      });
+  </script>
+</body>
+</html>
