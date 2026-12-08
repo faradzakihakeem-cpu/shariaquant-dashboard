@@ -73,7 +73,7 @@ def build_stock_metrics(meta: dict) -> dict:
     prev_close = float(close.iloc[-2]) if len(close) >= 2 else last_close
     daily_change_pct = ((last_close - prev_close) / prev_close * 100.0) if prev_close > 0 else 0.0
 
-    # Posisi portofolio (1 lot = 100 lembar)
+    # Posisi portofolio efektif berdasarkan lot (1 lot = 100 lembar)
     num_lots = int(INITIAL_CAPITAL // (last_close * 100))
     v0 = float(num_lots * last_close * 100)
 
@@ -105,12 +105,11 @@ def build_stock_metrics(meta: dict) -> dict:
     test_days = len(backtest_series)
     lr_pof, p_hat, passed = kupiec_pof_test(violations_count, test_days, ALPHA)
 
-    # Stress testing berbasis sensitivitas volatilitas emiten (benchmark sigma harian 2%)
-    vol_sensitivity = (sigma / 0.02) if sigma > 0 else 1.0
+    # Pure direct market drop scenarios (-5%, -10%, -15%, -20%) dari posisi efektif V0
     stress_scenarios = {}
     for shock in [5, 10, 15, 20]:
-        shock_pct = -round(min(99.0, shock * vol_sensitivity), 2)
-        loss_idr = -round(v0 * (abs(shock_pct) / 100.0))
+        shock_pct = -float(shock)
+        loss_idr = -round(v0 * (shock / 100.0))
         stress_scenarios[f"shock_{shock}"] = {
             "shockPct": shock_pct,
             "lossIdr": int(loss_idr),

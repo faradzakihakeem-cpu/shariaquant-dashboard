@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09 01:50 WIB",
+  "generatedAt": "2026-12-09 02:13 WIB",
   "allSummary": {
     "latestDate": "2026-12-08"
   },
@@ -29,24 +29,24 @@
       "sigma": 0.02455,
       "stressScenarios": {
         "shock_5": {
-          "shockPct": -6.14,
-          "lossIdr": -6139908,
-          "lossIdrFormatted": "-Rp6.139.908"
+          "shockPct": -5.0,
+          "lossIdr": -4999925,
+          "lossIdrFormatted": "-Rp4.999.925"
         },
         "shock_10": {
-          "shockPct": -12.28,
-          "lossIdr": -12279816,
-          "lossIdrFormatted": "-Rp12.279.816"
+          "shockPct": -10.0,
+          "lossIdr": -9999850,
+          "lossIdrFormatted": "-Rp9.999.850"
         },
         "shock_15": {
-          "shockPct": -18.41,
-          "lossIdr": -18409724,
-          "lossIdrFormatted": "-Rp18.409.724"
+          "shockPct": -15.0,
+          "lossIdr": -14999775,
+          "lossIdrFormatted": "-Rp14.999.775"
         },
         "shock_20": {
-          "shockPct": -24.55,
-          "lossIdr": -24549632,
-          "lossIdrFormatted": "-Rp24.549.632"
+          "shockPct": -20.0,
+          "lossIdr": -19999700,
+          "lossIdrFormatted": "-Rp19.999.700"
         }
       },
       "backtestSeries": [
@@ -7151,24 +7151,24 @@
       "sigma": 0.021952,
       "stressScenarios": {
         "shock_5": {
-          "shockPct": -5.49,
-          "lossIdr": -5484730,
-          "lossIdrFormatted": "-Rp5.484.730"
+          "shockPct": -5.0,
+          "lossIdr": -4995200,
+          "lossIdrFormatted": "-Rp4.995.200"
         },
         "shock_10": {
-          "shockPct": -10.98,
-          "lossIdr": -10969459,
-          "lossIdrFormatted": "-Rp10.969.459"
+          "shockPct": -10.0,
+          "lossIdr": -9990400,
+          "lossIdrFormatted": "-Rp9.990.400"
         },
         "shock_15": {
-          "shockPct": -16.46,
-          "lossIdr": -16444198,
-          "lossIdrFormatted": "-Rp16.444.198"
+          "shockPct": -15.0,
+          "lossIdr": -14985600,
+          "lossIdrFormatted": "-Rp14.985.600"
         },
         "shock_20": {
-          "shockPct": -21.95,
-          "lossIdr": -21928928,
-          "lossIdrFormatted": "-Rp21.928.928"
+          "shockPct": -20.0,
+          "lossIdr": -19980800,
+          "lossIdrFormatted": "-Rp19.980.800"
         }
       },
       "backtestSeries": [
@@ -14273,24 +14273,24 @@
       "sigma": 0.028929,
       "stressScenarios": {
         "shock_5": {
-          "shockPct": -7.23,
-          "lossIdr": -7222770,
-          "lossIdrFormatted": "-Rp7.222.770"
+          "shockPct": -5.0,
+          "lossIdr": -4995000,
+          "lossIdrFormatted": "-Rp4.995.000"
         },
         "shock_10": {
-          "shockPct": -14.46,
-          "lossIdr": -14445540,
-          "lossIdrFormatted": "-Rp14.445.540"
+          "shockPct": -10.0,
+          "lossIdr": -9990000,
+          "lossIdrFormatted": "-Rp9.990.000"
         },
         "shock_15": {
-          "shockPct": -21.7,
-          "lossIdr": -21678300,
-          "lossIdrFormatted": "-Rp21.678.300"
+          "shockPct": -15.0,
+          "lossIdr": -14985000,
+          "lossIdrFormatted": "-Rp14.985.000"
         },
         "shock_20": {
-          "shockPct": -28.93,
-          "lossIdr": -28901070,
-          "lossIdrFormatted": "-Rp28.901.070"
+          "shockPct": -20.0,
+          "lossIdr": -19980000,
+          "lossIdrFormatted": "-Rp19.980.000"
         }
       },
       "backtestSeries": [
@@ -21395,24 +21395,24 @@
       "sigma": 0.043183,
       "stressScenarios": {
         "shock_5": {
-          "shockPct": -10.8,
-          "lossIdr": -10800000,
-          "lossIdrFormatted": "-Rp10.800.000"
+          "shockPct": -5.0,
+          "lossIdr": -5000000,
+          "lossIdrFormatted": "-Rp5.000.000"
         },
         "shock_10": {
-          "shockPct": -21.59,
-          "lossIdr": -21590000,
-          "lossIdrFormatted": "-Rp21.590.000"
+          "shockPct": -10.0,
+          "lossIdr": -10000000,
+          "lossIdrFormatted": "-Rp10.000.000"
         },
         "shock_15": {
-          "shockPct": -32.39,
-          "lossIdr": -32390000,
-          "lossIdrFormatted": "-Rp32.390.000"
+          "shockPct": -15.0,
+          "lossIdr": -15000000,
+          "lossIdrFormatted": "-Rp15.000.000"
         },
         "shock_20": {
-          "shockPct": -43.18,
-          "lossIdr": -43180000,
-          "lossIdrFormatted": "-Rp43.180.000"
+          "shockPct": -20.0,
+          "lossIdr": -20000000,
+          "lossIdrFormatted": "-Rp20.000.000"
         }
       },
       "backtestSeries": [
