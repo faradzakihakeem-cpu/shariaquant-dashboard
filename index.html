@@ -15,6 +15,13 @@
     input[type="date"] {
       color-scheme: dark;
     }
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      cursor: pointer;
+      opacity: 0.85;
+    }
+    input[type="date"]::-webkit-calendar-picker-indicator:hover {
+      opacity: 1;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -120,16 +127,19 @@
             <button data-range="ALL" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">All</button>
           </div>
 
-          <div class="flex items-center gap-1.5 bg-slate-950/90 px-2.5 py-1 rounded-lg border border-slate-800 text-[11px]">
-            <span class="text-slate-500">From</span>
-            <input type="date" id="chart-start-date" class="bg-transparent text-slate-200 font-mono text-[11px] focus:outline-none cursor-pointer" />
-            <span class="text-slate-600">&ndash;</span>
-            <input type="date" id="chart-end-date" class="bg-transparent text-slate-200 font-mono text-[11px] focus:outline-none cursor-pointer" />
+          <div id="chart-custom-date-box" class="flex items-center gap-1.5 bg-slate-950/90 px-2.5 py-1 rounded-lg border border-slate-800 hover:border-slate-700 transition text-[11px]">
+            <span class="text-slate-400 font-medium">From</span>
+            <input type="date" id="chart-start-date" aria-label="Start Date" class="bg-transparent text-slate-100 font-mono text-[11px] focus:outline-none cursor-pointer" />
+            <span class="text-slate-500">&ndash;</span>
+            <input type="date" id="chart-end-date" aria-label="End Date" class="bg-transparent text-slate-100 font-mono text-[11px] focus:outline-none cursor-pointer" />
           </div>
         </div>
       </div>
 
       <div class="relative h-72 sm:h-80 w-full">
+        <div id="chart-empty-msg" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-400 bg-slate-950/60 rounded-lg border border-dashed border-slate-800 z-10">
+          No trading data available in the selected date range (e.g., weekend or market holiday).
+        </div>
         <canvas id="backtestChart"></canvas>
       </div>
     </section>
@@ -188,6 +198,22 @@
       return `${sign}Rp${abs}`;
     }
 
+    function updateRangeControlsUI() {
+      document.querySelectorAll('.range-btn').forEach(btn => {
+        const isSelected = btn.dataset.range === chartRangeMode;
+        btn.className = isSelected
+          ? 'range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition bg-emerald-500 text-slate-950'
+          : 'range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800';
+      });
+
+      const customBox = document.getElementById('chart-custom-date-box');
+      if (customBox) {
+        customBox.className = chartRangeMode === 'CUSTOM'
+          ? 'flex items-center gap-1.5 bg-slate-900 px-2.5 py-1 rounded-lg border border-emerald-500/70 transition text-[11px]'
+          : 'flex items-center gap-1.5 bg-slate-950/90 px-2.5 py-1 rounded-lg border border-slate-800 hover:border-slate-700 transition text-[11px]';
+      }
+    }
+
     function setActiveTicker(ticker) {
       activeTicker = ticker;
       document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -201,12 +227,7 @@
 
     function setChartRangeMode(mode) {
       chartRangeMode = mode;
-      document.querySelectorAll('.range-btn').forEach(btn => {
-        const isSelected = btn.dataset.range === mode;
-        btn.className = isSelected
-          ? 'range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition bg-emerald-500 text-slate-950'
-          : 'range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800';
-      });
+      updateRangeControlsUI();
       if (globalData) renderChart(globalData);
     }
 
@@ -254,18 +275,18 @@
       document.getElementById('kpi-violation-rate').textContent = `Occurred on ${s.pHat}% of observed trading days`;
 
       if (s.pass) {
-        passBadge.textContent = 'PASS';
+        passBadge.textContent = 'ACCEPTABLE';
         passBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
       } else {
-        passBadge.textContent = 'FAIL';
+        passBadge.textContent = 'NEEDS REVIEW';
         passBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30';
       }
     }
 
     function filterBacktestSeries(fullSeries) {
       if (!fullSeries || fullSeries.length === 0) return [];
-      const minDate = fullSeries[0].date;
-      const maxDate = fullSeries[fullSeries.length - 1].date;
+      const minDate = fullSeries[0].date.slice(0, 10);
+      const maxDate = fullSeries[fullSeries.length - 1].date.slice(0, 10);
       const latestYear = maxDate.slice(0, 4);
 
       const latestYearBtn = document.getElementById('btn-latest-year');
@@ -283,27 +304,30 @@
       let filtered = fullSeries;
 
       if (chartRangeMode === 'LATEST_YEAR') {
-        filtered = fullSeries.filter(d => d.date.startsWith(latestYear));
+        filtered = fullSeries.filter(d => d.date.slice(0, 10).startsWith(latestYear));
         if (filtered.length < 2) filtered = fullSeries.slice(-250);
       } else if (chartRangeMode === '6M') {
         const dt = new Date(maxDate + 'T00:00:00');
         dt.setMonth(dt.getMonth() - 6);
         const cutoff = dt.toISOString().slice(0, 10);
-        filtered = fullSeries.filter(d => d.date >= cutoff);
+        filtered = fullSeries.filter(d => d.date.slice(0, 10) >= cutoff);
       } else if (chartRangeMode === '3M') {
         const dt = new Date(maxDate + 'T00:00:00');
         dt.setMonth(dt.getMonth() - 3);
         const cutoff = dt.toISOString().slice(0, 10);
-        filtered = fullSeries.filter(d => d.date >= cutoff);
+        filtered = fullSeries.filter(d => d.date.slice(0, 10) >= cutoff);
       } else if (chartRangeMode === 'CUSTOM') {
         const sVal = startInput.value || minDate;
         const eVal = endInput.value || maxDate;
-        filtered = fullSeries.filter(d => d.date >= sVal && d.date <= eVal);
+        filtered = fullSeries.filter(d => {
+          const itemDate = d.date.slice(0, 10);
+          return itemDate >= sVal && itemDate <= eVal;
+        });
       }
 
       if (filtered.length > 0 && chartRangeMode !== 'CUSTOM') {
-        startInput.value = filtered[0].date;
-        endInput.value = filtered[filtered.length - 1].date;
+        startInput.value = filtered[0].date.slice(0, 10);
+        endInput.value = filtered[filtered.length - 1].date.slice(0, 10);
       }
 
       return filtered;
@@ -314,14 +338,27 @@
       if (!stock || !stock.backtestSeries) return;
 
       const series = filterBacktestSeries(stock.backtestSeries);
+      const emptyMsg = document.getElementById('chart-empty-msg');
 
       document.getElementById('chart-title').textContent =
         `Rolling VaR 99% vs Realized Loss — ${stock.ticker} (${stock.name})`;
 
-      const labels = series.map(d => d.date);
+      if (series.length === 0) {
+        if (emptyMsg) emptyMsg.classList.remove('hidden');
+        if (chartInstance) {
+          chartInstance.destroy();
+          chartInstance = null;
+        }
+        return;
+      } else if (emptyMsg) {
+        emptyMsg.classList.add('hidden');
+      }
+
+      const labels = series.map(d => d.date.slice(0, 10));
       const lossData = series.map(d => -Math.abs(d.lossPct));
       const varData = series.map(d => -Math.abs(d.varPct));
-      const pointRadii = series.map(d => d.violation ? 3.5 : 0);
+      const sparseRadius = series.length <= 5 ? 4 : 0;
+      const pointRadii = series.map(d => d.violation ? 4 : sparseRadius);
       const pointColors = series.map(d => d.violation ? '#F43F5E' : (stock.color || '#38BDF8'));
 
       const ctx = document.getElementById('backtestChart').getContext('2d');
@@ -339,7 +376,7 @@
               backgroundColor: 'rgba(56, 189, 248, 0.14)',
               borderWidth: 1.6,
               pointRadius: pointRadii,
-              pointHoverRadius: 4,
+              pointHoverRadius: 5,
               pointBackgroundColor: pointColors,
               pointBorderColor: pointColors,
               fill: true,
@@ -351,7 +388,7 @@
               borderColor: '#F43F5E',
               borderWidth: 1.6,
               borderDash: [5, 4],
-              pointRadius: 0,
+              pointRadius: series.length <= 5 ? 3 : 0,
               fill: false,
               tension: 0.15
             }
@@ -448,14 +485,31 @@
       btn.addEventListener('click', () => setChartRangeMode(btn.dataset.range));
     });
 
+    function handleCustomDateChange(changedId) {
+      const startInput = document.getElementById('chart-start-date');
+      const endInput = document.getElementById('chart-end-date');
+      const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+
+      if (startInput.value && !isoDateRegex.test(startInput.value)) return;
+      if (endInput.value && !isoDateRegex.test(endInput.value)) return;
+
+      if (startInput.value && endInput.value && startInput.value > endInput.value) {
+        if (changedId === 'chart-start-date') {
+          endInput.value = startInput.value;
+        } else {
+          startInput.value = endInput.value;
+        }
+      }
+
+      chartRangeMode = 'CUSTOM';
+      updateRangeControlsUI();
+      if (globalData) renderChart(globalData);
+    }
+
     ['chart-start-date', 'chart-end-date'].forEach(id => {
-      document.getElementById(id).addEventListener('change', () => {
-        chartRangeMode = 'CUSTOM';
-        document.querySelectorAll('.range-btn').forEach(btn => {
-          btn.className = 'range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800';
-        });
-        if (globalData) renderChart(globalData);
-      });
+      const el = document.getElementById(id);
+      el.addEventListener('input', () => handleCustomDateChange(id));
+      el.addEventListener('change', () => handleCustomDateChange(id));
     });
 
     fetch('data.json?t=' + Date.now())
@@ -473,6 +527,7 @@
           banner.classList.remove('hidden');
           banner.textContent = 'Note: data.json is using an older schema. Re-run "generate_data.py" to populate Daily Close Prices & Dates.';
         }
+        updateRangeControlsUI();
         setActiveTicker(activeTicker);
       })
       .catch(err => {
