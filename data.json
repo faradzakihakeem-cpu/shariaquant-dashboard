@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-08 21:28:04",
+  "generatedAt": "2026-12-08 16:30:07",
   "allSummary": {
     "ticker": "ALL",
     "name": "Equal-Weighted 4-Bank Portfolio",
     "latestDate": "08 Dec 2026",
     "latestDateIso": "2026-12-08",
     "varPct": -7.15,
-    "varIdr": -7151070,
+    "varIdr": -7151072,
     "esPct": -8.99,
-    "esIdr": -8988804,
+    "esIdr": -8988805,
     "worstPct": -16.0,
     "worstIdr": -15984435,
     "skew": 1.27,
@@ -7134,7 +7134,7 @@
       "v0": 99904000,
       "v0Formatted": "Rp99.904.000",
       "varPct": -6.41,
-      "varIdr": -6406603,
+      "varIdr": -6406611,
       "esPct": -8.02,
       "esIdr": -8013917,
       "worstPct": -14.76,
@@ -7500,7 +7500,7 @@
         },
         {
           "date": "2022-04-04",
-          "lossPct": 4.218,
+          "lossPct": 4.217,
           "varPct": 6.96,
           "violation": false
         },
@@ -7986,7 +7986,7 @@
         },
         {
           "date": "2022-08-09",
-          "lossPct": 0.351,
+          "lossPct": 0.352,
           "varPct": 6.576,
           "violation": false
         },
@@ -8526,7 +8526,7 @@
         },
         {
           "date": "2022-12-14",
-          "lossPct": 0.351,
+          "lossPct": 0.352,
           "varPct": 6.576,
           "violation": false
         },
@@ -14240,7 +14240,7 @@
       "varPct": -7.11,
       "varIdr": -7104213,
       "esPct": -8.79,
-      "esIdr": -8780882,
+      "esIdr": -8780885,
       "worstPct": -16.0,
       "worstIdr": -15984435,
       "skew": 0.92,
@@ -14724,7 +14724,7 @@
         },
         {
           "date": "2022-05-11",
-          "lossPct": 0.33,
+          "lossPct": 0.329,
           "varPct": 6.951,
           "violation": false
         },
@@ -14922,7 +14922,7 @@
         },
         {
           "date": "2022-06-30",
-          "lossPct": 0.744,
+          "lossPct": 0.743,
           "varPct": 6.995,
           "violation": false
         },
