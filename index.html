@@ -22,6 +22,13 @@
     input[type="date"]::-webkit-calendar-picker-indicator:hover {
       opacity: 1;
     }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -118,12 +125,13 @@
           <p id="chart-subtitle" class="text-xs text-slate-400 mt-0.5">Legend: Inverted scale starting from 0%—the dashed red line shows the 99% VaR threshold, while downward spikes breaching the line indicate VaR violations.</p>
         </div>
 
-        <!-- Date Range Controls -->
+        <!-- Date Range Controls (Ordered: 3M -> 6M -> YTD -> 1Y -> All) -->
         <div class="flex flex-col sm:flex-row flex-wrap items-start sm:items-center gap-2">
           <div class="flex items-center gap-1 bg-slate-950/90 p-1 rounded-lg border border-slate-800" id="chart-range-tabs">
-            <button data-range="LATEST_YEAR" id="btn-latest-year" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition bg-emerald-500 text-slate-950">Latest Year</button>
-            <button data-range="6M" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">6 Months</button>
-            <button data-range="3M" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">3 Months</button>
+            <button data-range="3M" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">3M</button>
+            <button data-range="6M" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">6M</button>
+            <button data-range="YTD" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition bg-emerald-500 text-slate-950">YTD</button>
+            <button data-range="1Y" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">1Y</button>
             <button data-range="ALL" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">All</button>
           </div>
 
@@ -149,26 +157,24 @@
       <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-bold text-white">Quantitative Tail-Risk &amp; Market Crash Stress Testing</h2>
-          <p class="text-xs text-slate-400 mt-0.5">Simulated portfolio drawdown under market crash scenarios (-5%, -10%, -15%, -20% market value) based on issuer volatility sensitivity</p>
+          <p class="text-xs text-slate-400 mt-0.5">Simulated IDR loss under market drop scenarios (-5%, -10%, -15%, -20%) based on initial capital (IDR 100M)</p>
         </div>
         <span id="generated-at" class="text-[11px] font-mono text-slate-500"></span>
       </div>
 
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto no-scrollbar">
         <table class="w-full text-left border-collapse text-xs">
           <thead>
             <tr class="bg-slate-950/80 text-slate-400 border-b border-slate-800 text-[11px] font-semibold">
-              <th class="py-3 px-4">Ticker</th>
-              <th class="py-3 px-4">Close Price</th>
-              <th class="py-3 px-4">Date</th>
-              <th class="py-3 px-4 text-right">VaR (99%)</th>
-              <th class="py-3 px-4 text-right">Expected Shortfall (99%)</th>
-              <th class="py-3 px-4 text-right">Maximum Historical Loss</th>
-              <th class="py-3 px-4 text-right">VaR Violations</th>
-              <th class="py-3 px-4 text-right text-amber-400/90">Stress Scenario (-5%)</th>
-              <th class="py-3 px-4 text-right text-orange-400/90">Stress Scenario (-10%)</th>
-              <th class="py-3 px-4 text-right text-rose-400/90">Stress Scenario (-15%)</th>
-              <th class="py-3 px-4 text-right text-red-500">Stress Scenario (-20%)</th>
+              <th class="py-3 px-3.5">Ticker</th>
+              <th class="py-3 px-3">Close Price</th>
+              <th class="py-3 px-3 text-right">VaR (99%)</th>
+              <th class="py-3 px-3 text-right">Expected Shortfall (99%)</th>
+              <th class="py-3 px-3 text-right">Maximum Historical Loss</th>
+              <th class="py-3 px-3 text-right whitespace-nowrap text-amber-400/90">Market Drop (-5%)</th>
+              <th class="py-3 px-3 text-right whitespace-nowrap text-orange-400/90">Market Drop (-10%)</th>
+              <th class="py-3 px-3 text-right whitespace-nowrap text-rose-400/90">Market Drop (-15%)</th>
+              <th class="py-3 px-3.5 text-right whitespace-nowrap text-red-500">Market Drop (-20%)</th>
             </tr>
           </thead>
           <tbody id="scorecard-body" class="divide-y divide-slate-800/70"></tbody>
@@ -188,7 +194,7 @@
   <script>
     let globalData = null;
     let activeTicker = 'PNBS';
-    let chartRangeMode = 'LATEST_YEAR';
+    let chartRangeMode = 'YTD';
     let chartInstance = null;
 
     function formatIDR(val) {
@@ -289,11 +295,6 @@
       const maxDate = fullSeries[fullSeries.length - 1].date.slice(0, 10);
       const latestYear = maxDate.slice(0, 4);
 
-      const latestYearBtn = document.getElementById('btn-latest-year');
-      if (latestYearBtn) {
-        latestYearBtn.textContent = `Latest Year (${latestYear})`;
-      }
-
       const startInput = document.getElementById('chart-start-date');
       const endInput = document.getElementById('chart-end-date');
       startInput.min = minDate;
@@ -303,17 +304,22 @@
 
       let filtered = fullSeries;
 
-      if (chartRangeMode === 'LATEST_YEAR') {
-        filtered = fullSeries.filter(d => d.date.slice(0, 10).startsWith(latestYear));
-        if (filtered.length < 2) filtered = fullSeries.slice(-250);
+      if (chartRangeMode === '3M') {
+        const dt = new Date(maxDate + 'T00:00:00');
+        dt.setMonth(dt.getMonth() - 3);
+        const cutoff = dt.toISOString().slice(0, 10);
+        filtered = fullSeries.filter(d => d.date.slice(0, 10) >= cutoff);
       } else if (chartRangeMode === '6M') {
         const dt = new Date(maxDate + 'T00:00:00');
         dt.setMonth(dt.getMonth() - 6);
         const cutoff = dt.toISOString().slice(0, 10);
         filtered = fullSeries.filter(d => d.date.slice(0, 10) >= cutoff);
-      } else if (chartRangeMode === '3M') {
+      } else if (chartRangeMode === 'YTD') {
+        filtered = fullSeries.filter(d => d.date.slice(0, 10).startsWith(latestYear));
+        if (filtered.length < 2) filtered = fullSeries.slice(-250);
+      } else if (chartRangeMode === '1Y') {
         const dt = new Date(maxDate + 'T00:00:00');
-        dt.setMonth(dt.getMonth() - 3);
+        dt.setFullYear(dt.getFullYear() - 1);
         const cutoff = dt.toISOString().slice(0, 10);
         filtered = fullSeries.filter(d => d.date.slice(0, 10) >= cutoff);
       } else if (chartRangeMode === 'CUSTOM') {
@@ -427,6 +433,11 @@
       });
     }
 
+    function renderStressCell(scenario) {
+      if (!scenario) return '-';
+      return scenario.lossIdrFormatted || formatIDR(scenario.lossIdr);
+    }
+
     function renderScorecard(data) {
       const tbody = document.getElementById('scorecard-body');
       document.getElementById('generated-at').textContent = `Updated: ${data.generatedAt || '-'}`;
@@ -437,33 +448,25 @@
         const changeColor = change >= 0 ? 'text-emerald-400' : 'text-rose-400';
         const isSelected = activeTicker === s.ticker;
         const rowHighlight = isSelected ? 'bg-slate-800/40' : 'hover:bg-slate-800/50';
-
-        // Issuer volatility sensitivity factor (2.0% daily sigma benchmark)
-        const volSensitivity = s.sigma ? (s.sigma / 0.02) : 1.0;
-        const calcStress = (marketDropPct) => {
-          const impact = Math.max(-99.0, -(marketDropPct * volSensitivity));
-          return `${impact.toFixed(2)}%`;
-        };
+        const stress = s.stressScenarios || {};
 
         return `
           <tr onclick="setActiveTicker('${s.ticker}')" class="${rowHighlight} cursor-pointer transition">
-            <td class="py-3 px-4 font-bold text-white">
+            <td class="py-3 px-3.5 font-bold text-white">
               <div>${s.ticker}</div>
               <div class="text-[11px] font-normal text-slate-400">${s.name}</div>
             </td>
-            <td class="py-3 px-4 font-mono">
+            <td class="py-3 px-3 font-mono whitespace-nowrap">
               <div class="font-bold text-slate-100">${s.lastCloseFormatted || '-'}</div>
               <div class="text-[11px] ${changeColor}">${sign}${change.toFixed(2)}%</div>
             </td>
-            <td class="py-3 px-4 font-mono text-slate-300">${s.lastDate || '-'}</td>
-            <td class="py-3 px-4 text-right font-mono text-rose-400">${s.varPct}%</td>
-            <td class="py-3 px-4 text-right font-mono text-amber-400">${s.esPct}%</td>
-            <td class="py-3 px-4 text-right font-mono text-purple-400">${s.worstPct}%</td>
-            <td class="py-3 px-4 text-right font-mono text-sky-400">${s.violations} (${s.pHat}%)</td>
-            <td class="py-3 px-4 text-right font-mono text-amber-300">${calcStress(5)}</td>
-            <td class="py-3 px-4 text-right font-mono text-orange-400">${calcStress(10)}</td>
-            <td class="py-3 px-4 text-right font-mono text-rose-400">${calcStress(15)}</td>
-            <td class="py-3 px-4 text-right font-mono font-semibold text-red-500">${calcStress(20)}</td>
+            <td class="py-3 px-3 text-right font-mono text-rose-400 whitespace-nowrap">${s.varPct}%</td>
+            <td class="py-3 px-3 text-right font-mono text-amber-400 whitespace-nowrap">${s.esPct}%</td>
+            <td class="py-3 px-3 text-right font-mono text-purple-400 whitespace-nowrap">${s.worstPct}%</td>
+            <td class="py-3 px-3 text-right font-mono font-semibold text-amber-300 whitespace-nowrap">${renderStressCell(stress.shock_5)}</td>
+            <td class="py-3 px-3 text-right font-mono font-semibold text-orange-400 whitespace-nowrap">${renderStressCell(stress.shock_10)}</td>
+            <td class="py-3 px-3 text-right font-mono font-semibold text-rose-400 whitespace-nowrap">${renderStressCell(stress.shock_15)}</td>
+            <td class="py-3 px-3.5 text-right font-mono font-semibold text-red-500 whitespace-nowrap">${renderStressCell(stress.shock_20)}</td>
           </tr>
         `;
       }).join('');

@@ -1,165 +1,180 @@
 import json
+from datetime import datetime, timezone, timedelta
 import numpy as np
 import pandas as pd
 import yfinance as yf
-from scipy.stats import skew, kurtosis
 
-W0 = 100_000_000   # Modal awal Rp100.000.000
+INITIAL_CAPITAL = 100_000_000  # Rp100 Juta
 START_DATE = "2021-01-01"
-WINDOW = 250       # 250-day rolling backtest
-ALPHA = 0.01       # 99% Confidence Level
-CHI2_CRIT = 3.841  # Nilai kritis Chi-square (df=1, alpha=0.05)
+WINDOW = 250
+ALPHA = 0.01  # 99% Confidence Level
 
-TICKER_META = {
-    "PNBS": {"yf": "PNBS.JK", "name": "Bank Panin Dubai Syariah Tbk", "color": "#38BDF8"},
-    "BTPS": {"yf": "BTPS.JK", "name": "Bank BTPN Syariah Tbk", "color": "#A78BFA"},
-    "BRIS": {"yf": "BRIS.JK", "name": "Bank Syariah Indonesia Tbk", "color": "#10B981"},
-    "BANK": {"yf": "BANK.JK", "name": "Bank Aladin Syariah Tbk", "color": "#F59E0B"},
-}
+STOCKS = [
+    {"ticker": "PNBS", "symbol": "PNBS.JK", "name": "Bank Panin Dubai Syariah Tbk", "color": "#10B981"},
+    {"ticker": "BTPS", "symbol": "BTPS.JK", "name": "Bank BTPN Syariah Tbk", "color": "#38BDF8"},
+    {"ticker": "BRIS", "symbol": "BRIS.JK", "name": "Bank Syariah Indonesia Tbk", "color": "#F59E0B"},
+    {"ticker": "BANK", "symbol": "BANK.JK", "name": "Bank Aladin Syariah Tbk", "color": "#A855F7"},
+]
 
-def format_idr(val: float) -> str:
-    sign = "-" if val < 0 else ""
-    abs_val = f"{round(abs(val)):,}".replace(",", ".")
-    return f"{sign}Rp{abs_val}"
 
-def kupiec_pof(n_viol: int, total_days: int, p: float = 0.01) -> float:
+def format_idr(amount: float) -> str:
+    sign = "-" if amount < 0 else ""
+    val = int(round(abs(amount)))
+    return f"{sign}Rp{val:,}".replace(",", ".")
+
+
+def kupiec_pof_test(violations: int, total_days: int, p: float = 0.01):
     if total_days == 0:
-        return 0.0
-    p_hat = n_viol / total_days
-    if n_viol == 0:
-        return float(-2 * total_days * np.log(1 - p))
-    if n_viol == total_days:
-        return float(-2 * total_days * np.log(p))
-    ll_null = (total_days - n_viol) * np.log(1 - p) + n_viol * np.log(p)
-    ll_alt = (total_days - n_viol) * np.log(1 - p_hat) + n_viol * np.log(p_hat)
-    return float(-2 * (ll_null - ll_alt))
+        return 0.0, 0.0, True
+    p_hat = violations / total_days
+    if violations == 0:
+        lr = -2.0 * (total_days * np.log(1.0 - p))
+    elif violations == total_days:
+        lr = -2.0 * (total_days * np.log(p))
+    else:
+        log_l0 = (total_days - violations) * np.log(1.0 - p) + violations * np.log(p)
+        log_l1 = (total_days - violations) * np.log(1.0 - p_hat) + violations * np.log(p_hat)
+        lr = -2.0 * (log_l0 - log_l1)
+    return round(float(lr), 3), round(p_hat * 100.0, 2), bool(lr < 3.841)
 
-def analyze_stock(ticker: str, meta: dict) -> dict:
-    print(f"Menarik data {ticker} ({meta['yf']})...")
-    df = yf.download(meta["yf"], start=START_DATE, progress=False)
-    if df.empty:
-        raise ValueError(f"Data kosong untuk {meta['yf']}")
 
-    close = df["Close"]
-    if isinstance(close, pd.DataFrame):
-        close = close.iloc[:, 0]
+def fetch_clean_close(symbol: str) -> pd.Series:
+    tk = yf.Ticker(symbol)
+    hist = tk.history(start=START_DATE, auto_adjust=False)
+
+    if hist.empty or "Close" not in hist.columns:
+        raise RuntimeError(f"Data historis kosong untuk {symbol}")
+
+    close = hist["Close"].copy()
+    close.index = pd.to_datetime(close.index).strftime("%Y-%m-%d")
+    close = close[~close.index.duplicated(keep="last")].sort_index()
+
+    # Fallback otomatis jika baris tanggal terakhir bernilai NaN saat feed EOD reset
+    if pd.isna(close.iloc[-1]):
+        try:
+            fast = tk.fast_info
+            last_price = fast.get("lastPrice")
+            if last_price is not None and not np.isnan(last_price) and float(last_price) > 0:
+                close.iloc[-1] = float(last_price)
+        except Exception:
+            pass
+
     close = close.dropna()
+    return close
 
-    returns = np.log(close / close.shift(1)).dropna()
 
-    # Harga Close & Tanggal Perdagangan Terakhir
-    last_price = float(close.iloc[-1])
-    prev_price = float(close.iloc[-2]) if len(close) >= 2 else last_price
-    daily_change_pct = ((last_price - prev_price) / prev_price) * 100 if prev_price > 0 else 0.0
-    last_date_str = close.index[-1].strftime("%d %b %Y")
-    last_date_iso = close.index[-1].strftime("%Y-%m-%d")
+def build_stock_metrics(meta: dict) -> dict:
+    ticker = meta["ticker"]
+    symbol = meta["symbol"]
+    close = fetch_clean_close(symbol)
 
-    # Pembulatan lot IDX (1 lot = 100 lembar)
-    lot_price = last_price * 100
-    num_lots = int(W0 // lot_price)
-    v0 = float(num_lots * lot_price) if num_lots > 0 else float(W0)
+    last_date = str(close.index[-1])
+    last_close = float(close.iloc[-1])
+    prev_close = float(close.iloc[-2]) if len(close) >= 2 else last_close
+    daily_change_pct = ((last_close - prev_close) / prev_close * 100.0) if prev_close > 0 else 0.0
 
-    # VaR 99%, ES 99%, dan Historical Worst-Case
-    q01 = float(np.percentile(returns, ALPHA * 100))
-    es_val = float(returns[returns <= q01].mean())
-    worst_val = float(returns.min())
+    # Posisi portofolio (1 lot = 100 lembar)
+    num_lots = int(INITIAL_CAPITAL // (last_close * 100))
+    v0 = float(num_lots * last_close * 100)
 
-    # 250-Day Rolling Backtest
-    r_vals = returns.values
-    dates = returns.index.strftime("%Y-%m-%d").tolist()
-    test_days = len(r_vals) - WINDOW
-
-    violations = 0
-    lopez_total = 0.0
+    returns = close.pct_change().dropna()
     backtest_series = []
 
-    for i in range(WINDOW, len(r_vals)):
-        window_slice = r_vals[i - WINDOW : i]
-        rolling_var = float(np.percentile(window_slice, ALPHA * 100))
-        actual_r = float(r_vals[i])
-
-        is_viol = actual_r < rolling_var
-        if is_viol:
-            violations += 1
-            lopez_total += 1.0 + (actual_r - rolling_var) ** 2
+    for i in range(WINDOW, len(returns)):
+        win = returns.iloc[i - WINDOW : i]
+        var_thresh = abs(float(np.quantile(win, ALPHA)))
+        realized_ret = float(returns.iloc[i])
+        realized_loss = -realized_ret
+        is_violation = bool(realized_loss > var_thresh)
 
         backtest_series.append({
-            "date": dates[i],
-            "lossPct": round(max(0.0, -actual_r * 100), 3),
-            "varPct": round(-rolling_var * 100, 3),
-            "violation": bool(is_viol),
+            "date": str(returns.index[i]),
+            "lossPct": round(realized_loss * 100.0, 2),
+            "varPct": round(var_thresh * 100.0, 2),
+            "violation": is_violation,
         })
 
-    p_hat = (violations / test_days) * 100 if test_days > 0 else 0.0
-    lr_pof = kupiec_pof(violations, test_days, ALPHA)
-    lopez_avg = lopez_total / test_days if test_days > 0 else 0.0
+    recent_returns = returns.tail(WINDOW)
+    var_99 = abs(float(np.quantile(recent_returns, ALPHA)))
+    tail_losses = recent_returns[recent_returns <= -var_99]
+    es_99 = abs(float(tail_losses.mean())) if len(tail_losses) > 0 else var_99
+    worst_loss = abs(float(returns.min()))
+    sigma = float(recent_returns.std())
+
+    violations_count = sum(1 for item in backtest_series if item["violation"])
+    test_days = len(backtest_series)
+    lr_pof, p_hat, passed = kupiec_pof_test(violations_count, test_days, ALPHA)
+
+    # Stress testing berbasis sensitivitas volatilitas emiten (benchmark sigma harian 2%)
+    vol_sensitivity = (sigma / 0.02) if sigma > 0 else 1.0
+    stress_scenarios = {}
+    for shock in [5, 10, 15, 20]:
+        shock_pct = -round(min(99.0, shock * vol_sensitivity), 2)
+        loss_idr = -round(v0 * (abs(shock_pct) / 100.0))
+        stress_scenarios[f"shock_{shock}"] = {
+            "shockPct": shock_pct,
+            "lossIdr": int(loss_idr),
+            "lossIdrFormatted": format_idr(loss_idr),
+        }
+
+    var_idr = -round(v0 * var_99)
+    es_idr = -round(v0 * es_99)
+    worst_idr = -round(v0 * worst_loss)
 
     return {
         "ticker": ticker,
         "name": meta["name"],
         "color": meta["color"],
-        "lastClose": round(last_price, 2),
-        "lastCloseFormatted": format_idr(last_price),
-        "lastDate": last_date_str,
-        "lastDateIso": last_date_iso,
+        "lastDate": last_date,
+        "lastClose": last_close,
+        "lastCloseFormatted": format_idr(last_close),
         "dailyChangePct": round(daily_change_pct, 2),
-        "v0": round(v0),
+        "numLots": num_lots,
+        "v0": int(v0),
         "v0Formatted": format_idr(v0),
-        "varPct": round(q01 * 100, 2),
-        "varIdr": round(v0 * q01),
-        "esPct": round(es_val * 100, 2),
-        "esIdr": round(v0 * es_val),
-        "worstPct": round(worst_val * 100, 2),
-        "worstIdr": round(v0 * worst_val),
-        "skew": round(float(skew(r_vals)), 2),
-        "kurtosis": round(float(kurtosis(r_vals, fisher=True)), 2),
+        "varPct": round(var_99 * 100.0, 2),
+        "varIdr": int(var_idr),
+        "esPct": round(es_99 * 100.0, 2),
+        "esIdr": int(es_idr),
+        "worstPct": round(worst_loss * 100.0, 2),
+        "worstIdr": int(worst_idr),
+        "violations": violations_count,
         "testDays": test_days,
-        "violations": violations,
-        "pHat": round(p_hat, 2),
-        "lrPof": round(lr_pof, 3),
-        "pass": bool(lr_pof <= CHI2_CRIT),
-        "lopezTotal": round(lopez_total, 3),
-        "lopezAvg": round(lopez_avg, 4),
-        "sigma": round(float(np.std(r_vals)), 4),
+        "lrPof": lr_pof,
+        "pHat": p_hat,
+        "pass": passed,
+        "sigma": round(sigma, 6),
+        "stressScenarios": stress_scenarios,
         "backtestSeries": backtest_series,
     }
 
-def main():
-    stocks_data = {t: analyze_stock(t, m) for t, m in TICKER_META.items()}
-    vals = list(stocks_data.values())
-    pass_count = sum(1 for s in vals if s["pass"])
-    avg_viol = np.mean([s["violations"] for s in vals])
-    latest_date = max(s["lastDateIso"] for s in vals)
-    latest_date_display = max(vals, key=lambda s: s["lastDateIso"])["lastDate"]
 
-    all_summary = {
-        "ticker": "ALL",
-        "name": "Equal-Weighted 4-Bank Portfolio",
-        "latestDate": latest_date_display,
-        "latestDateIso": latest_date,
-        "varPct": round(float(np.mean([s["varPct"] for s in vals])), 2),
-        "varIdr": round(float(np.mean([s["varIdr"] for s in vals]))),
-        "esPct": round(float(np.mean([s["esPct"] for s in vals])), 2),
-        "esIdr": round(float(np.mean([s["esIdr"] for s in vals]))),
-        "worstPct": round(float(min(s["worstPct"] for s in vals)), 2),
-        "worstIdr": round(float(min(s["worstIdr"] for s in vals))),
-        "skew": round(float(np.mean([s["skew"] for s in vals])), 2),
-        "kurtosis": round(float(np.mean([s["kurtosis"] for s in vals])), 2),
-        "violationsAvg": f"{avg_viol:.1f} avg",
-        "pHat": round(float(np.mean([s["pHat"] for s in vals])), 2),
-        "passLabel": f"{pass_count}/{len(vals)} PASS",
-    }
+def main():
+    wib = timezone(timedelta(hours=7))
+    now_wib = datetime.now(wib).strftime("%Y-%m-%d %H:%M WIB")
+
+    stocks_data = {}
+    latest_dates = []
+
+    for meta in STOCKS:
+        print(f"Memproses {meta['ticker']} ({meta['symbol']})...")
+        stock_entry = build_stock_metrics(meta)
+        stocks_data[meta["ticker"]] = stock_entry
+        latest_dates.append(stock_entry["lastDate"])
 
     output = {
-        "generatedAt": pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "allSummary": all_summary,
+        "generatedAt": now_wib,
+        "allSummary": {
+            "latestDate": max(latest_dates) if latest_dates else "-",
+        },
         "stocks": stocks_data,
     }
 
     with open("data.json", "w", encoding="utf-8") as f:
         json.dump(output, f, indent=2)
 
-    print("Berhasil! File data.json siap dipakai di web.")
+    print(f"Selesai! data.json berhasil diperbarui (Close terbaru: {output['allSummary']['latestDate']}).")
+
 
 if __name__ == "__main__":
     main()
