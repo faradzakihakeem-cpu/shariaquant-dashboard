@@ -370,7 +370,7 @@
           labels,
           datasets: [
             {
-              label: 'Realized Daily Loss (%)',
+              label: 'Daily Loss',
               data: lossData,
               borderColor: stock.color || '#38BDF8',
               backgroundColor: 'rgba(56, 189, 248, 0.14)',
@@ -383,7 +383,7 @@
               tension: 0.15
             },
             {
-              label: 'Rolling 99% VaR Threshold (%)',
+              label: 'VaR Limit (99%)',
               data: varData,
               borderColor: '#F43F5E',
               borderWidth: 1.6,
