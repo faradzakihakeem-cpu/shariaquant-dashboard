@@ -1,4 +1,5 @@
 import concurrent.futures
+import http.cookiejar
 import json
 import os
 import re
@@ -53,80 +54,51 @@ def kupiec_pof_test(violations: int, total_days: int, p: float = 0.01):
 
 
 def _extract_date_price_points(node, out: dict[str, float]):
-    """Mengekstrak pasangan [[Year, Month, Day, ...], [ClosePrice, ...]] dari JSON Google Finance."""
+    """Mengekstrak titik harga historis dari format array [Y,M,D] maupun Unix timestamp Google Finance."""
     if isinstance(node, list):
-        if (
-            len(node) >= 2
-            and isinstance(node[0], list)
-            and len(node[0]) >= 3
-            and isinstance(node[0][0], int)
-            and isinstance(node[0][1], int)
-            and isinstance(node[0][2], int)
-            and 2018 <= node[0][0] <= 2035
-            and 1 <= node[0][1] <= 12
-            and 1 <= node[0][2] <= 31
-            and isinstance(node[1], list)
-            and len(node[1]) >= 1
-            and isinstance(node[1][0], (int, float))
-            and 0.5 <= float(node[1][0]) <= 1_000_000.0
-        ):
-            try:
-                dt = datetime(node[0][0], node[0][1], node[0][2])
-                date_str = dt.strftime("%Y-%m-%d")
-                if date_str >= START_DATE:
-                    out[date_str] = float(node[1][0])
-            except ValueError:
-                pass
-            return
+        if len(node) >= 2:
+            date_str = None
+            price_val = None
+
+            # Format 1: [[Year, Month, Day, ...], [ClosePrice, ...]]
+            if (
+                isinstance(node[0], list)
+                and len(node[0]) >= 3
+                and isinstance(node[0][0], int)
+                and isinstance(node[0][1], int)
+                and isinstance(node[0][2], int)
+                and 2018 <= node[0][0] <= 2035
+                and 1 <= node[0][1] <= 12
+                and 1 <= node[0][2] <= 31
+            ):
+                try:
+                    date_str = datetime(node[0][0], node[0][1], node[0][2]).strftime("%Y-%m-%d")
+                except ValueError:
+                    date_str = None
+
+            # Format 2: [unix_seconds / unix_ms, [ClosePrice, ...]]
+            elif isinstance(node[0], (int, float)):
+                raw_ts = int(node[0])
+                if 1_550_000_000 <= raw_ts <= 2_100_000_000:
+                    date_str = datetime.fromtimestamp(raw_ts, tz=WIB).strftime("%Y-%m-%d")
+                elif 1_550_000_000_000 <= raw_ts <= 2_100_000_000_000:
+                    date_str = datetime.fromtimestamp(raw_ts // 1000, tz=WIB).strftime("%Y-%m-%d")
+
+            if date_str:
+                if isinstance(node[1], list) and node[1] and isinstance(node[1][0], (int, float)):
+                    price_val = float(node[1][0])
+                elif isinstance(node[1], (int, float)):
+                    price_val = float(node[1])
+
+                if price_val is not None and 0.5 <= price_val <= 1_000_000.0 and date_str >= START_DATE:
+                    out[date_str] = price_val
+                    return
 
         for item in node:
             _extract_date_price_points(item, out)
     elif isinstance(node, dict):
         for v in node.values():
             _extract_date_price_points(v, out)
-
-
-def fetch_gf_daily_rpc(ticker: str) -> dict[str, float]:
-    """Menarik riwayat harga penutupan harian (interval 86400 detik) dari RPC Google Finance."""
-    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    inner_payload = json.dumps([[[ticker, "IDX"]], f"{START_DATE}T00:00:00Z", now_iso, 86400])
-    f_req = json.dumps([[["AiCwsd", inner_payload, None, "generic"]]])
-    body = urllib.parse.urlencode({"f.req": f_req}).encode("utf-8")
-
-    url = "https://www.google.com/finance/_/GoogleFinanceUi/data/batchexecute?rpcids=AiCwsd&hl=en"
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={
-            **BROWSER_HEADERS,
-            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-            "Origin": "https://www.google.com",
-            "Referer": f"https://www.google.com/finance/quote/{ticker}:IDX",
-        },
-    )
-
-    points: dict[str, float] = {}
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            raw = resp.read().decode("utf-8", errors="ignore")
-
-        for line in raw.splitlines():
-            line = line.strip()
-            if not line.startswith("["):
-                continue
-            try:
-                chunk = json.loads(line)
-                for entry in chunk:
-                    if isinstance(entry, list) and len(entry) >= 3 and entry[0] == "wrb.fr" and entry[1] == "AiCwsd":
-                        if isinstance(entry[2], str):
-                            inner_json = json.loads(entry[2])
-                            _extract_date_price_points(inner_json, points)
-            except Exception:
-                continue
-    except Exception as e:
-        print(f"Info RPC Google Finance ({ticker}): {e}")
-
-    return points
 
 
 def _find_gf_quote_in_node(node, ticker: str) -> dict | None:
@@ -186,23 +158,34 @@ def _find_gf_quote_in_node(node, ticker: str) -> dict | None:
     return None
 
 
-def fetch_gf_page_data(ticker: str) -> tuple[dict | None, dict[str, float]]:
-    """Menarik quote EOD terbaru & series harian 1Y dari halaman HTML Google Finance."""
-    url = f"https://www.google.com/finance/quote/{ticker}:IDX?window=1Y&hl=en"
+def fetch_gf_page_and_tokens(ticker: str, opener) -> tuple[dict | None, dict[str, float], dict[str, str]]:
+    """Mengambil quote EOD terbaru, titik chart awal, serta token sesi (f.sid, bl, at) dari halaman Google Finance."""
+    url = f"https://www.google.com/finance/quote/{ticker}:IDX?hl=en"
     req = urllib.request.Request(url, headers=BROWSER_HEADERS)
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with opener.open(req, timeout=15) as resp:
         html = resp.read().decode("utf-8", errors="ignore")
+
+    tokens = {}
+    m_sid = re.search(r'"FdrFJe":"(-?\d+)"', html)
+    m_bl = re.search(r'"cfb2h":"([^"]+)"', html)
+    m_at = re.search(r'"SNlM0e":"([^"]+)"', html)
+    if m_sid:
+        tokens["f.sid"] = m_sid.group(1)
+    if m_bl:
+        tokens["bl"] = m_bl.group(1)
+    if m_at:
+        tokens["at"] = m_at.group(1)
 
     decoder = json.JSONDecoder()
     quote = None
-    series_1y: dict[str, float] = {}
+    inline_points: dict[str, float] = {}
 
     for m in re.finditer(r"AF_initDataCallback\(\{[^}]*?data:\s*", html):
         try:
             obj, _ = decoder.raw_decode(html, m.end())
             if quote is None:
                 quote = _find_gf_quote_in_node(obj, ticker)
-            _extract_date_price_points(obj, series_1y)
+            _extract_date_price_points(obj, inline_points)
         except Exception:
             continue
 
@@ -219,11 +202,77 @@ def fetch_gf_page_data(ticker: str) -> tuple[dict | None, dict[str, float]]:
                 "date": None,
             }
 
-    return quote, series_1y
+    return quote, inline_points, tokens
+
+
+def fetch_gf_history_rpc(ticker: str, tokens: dict[str, str], opener) -> dict[str, float]:
+    """Mengunduh data penutupan harian historis (5Y & MAX) via batchexecute AiCwsd dengan token sesi aktif."""
+    query_params = {
+        "rpcids": "AiCwsd",
+        "source-path": f"/finance/quote/{ticker}:IDX",
+        "hl": "en",
+        "_reqid": "142857",
+        "rt": "c",
+    }
+    if "f.sid" in tokens:
+        query_params["f.sid"] = tokens["f.sid"]
+    if "bl" in tokens:
+        query_params["bl"] = tokens["bl"]
+
+    url = "https://www.google.com/finance/_/GoogleFinanceUi/data/batchexecute?" + urllib.parse.urlencode(query_params)
+
+    # Kirim variasi range MAX (8) dan 5Y (7) dalam satu request batch
+    f_req = json.dumps([
+        [
+            ["AiCwsd", json.dumps([[[None, [ticker, "IDX"]]], 8]), None, "1"],
+            ["AiCwsd", json.dumps([[[None, [ticker, "IDX"]]], 7]), None, "2"],
+            ["AiCwsd", json.dumps([[[ticker, "IDX"]], 8]), None, "3"],
+        ]
+    ])
+
+    form_data = {"f.req": f_req}
+    if "at" in tokens:
+        form_data["at"] = tokens["at"]
+
+    body = urllib.parse.urlencode(form_data).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            **BROWSER_HEADERS,
+            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+            "Origin": "https://www.google.com",
+            "Referer": f"https://www.google.com/finance/quote/{ticker}:IDX?hl=en",
+            "X-Same-Domain": "1",
+        },
+    )
+
+    points: dict[str, float] = {}
+    try:
+        with opener.open(req, timeout=20) as resp:
+            raw = resp.read().decode("utf-8", errors="ignore")
+
+        for line in raw.splitlines():
+            line = line.strip()
+            if not line.startswith("["):
+                continue
+            try:
+                chunk = json.loads(line)
+                for entry in chunk:
+                    if isinstance(entry, list) and len(entry) >= 3 and entry[0] == "wrb.fr" and entry[1] == "AiCwsd":
+                        if isinstance(entry[2], str):
+                            inner_json = json.loads(entry[2])
+                            _extract_date_price_points(inner_json, points)
+            except Exception:
+                continue
+    except Exception as e:
+        print(f"Info RPC AiCwsd ({ticker}): {e}")
+
+    return points
 
 
 def load_existing_daily_closes() -> dict[str, dict[str, float]]:
-    """Membaca arsip dailyCloses dari data.json sebelumnya (jika ada) agar riwayat tidak pernah hilang."""
+    """Membaca arsip dailyCloses dari data.json sebelumnya agar riwayat harga terus tersimpan."""
     if not os.path.exists("data.json"):
         return {}
     try:
@@ -239,44 +288,56 @@ def load_existing_daily_closes() -> dict[str, dict[str, float]]:
 
 
 def get_last_idx_session(now_wib: datetime) -> str:
-    """Menentukan tanggal sesi bursa BEI terakhir berdasarkan jam WIB."""
-    if now_wib.weekday() == 5:  # Sabtu -> Jumat
+    if now_wib.weekday() == 5:
         return (now_wib - timedelta(days=1)).strftime("%Y-%m-%d")
-    if now_wib.weekday() == 6:  # Minggu -> Jumat
+    if now_wib.weekday() == 6:
         return (now_wib - timedelta(days=2)).strftime("%Y-%m-%d")
-    if now_wib.hour < 16:  # Sebelum jam 16:00 WIB -> sesi hari bursa sebelumnya
+    if now_wib.hour < 16:
         days_back = 3 if now_wib.weekday() == 0 else 1
         return (now_wib - timedelta(days=days_back)).strftime("%Y-%m-%d")
     return now_wib.strftime("%Y-%m-%d")
 
 
+def prev_weekday_str(date_str: str) -> str:
+    dt = datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=1)
+    while dt.weekday() >= 5:
+        dt -= timedelta(days=1)
+    return dt.strftime("%Y-%m-%d")
+
+
 def fetch_stock_from_google_finance(ticker: str, cached_closes: dict[str, float], last_session_str: str) -> pd.Series:
+    cj = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+    quote, inline_points, tokens = fetch_gf_page_and_tokens(ticker, opener)
+    rpc_points = fetch_gf_history_rpc(ticker, tokens, opener)
+
     merged: dict[str, float] = dict(cached_closes)
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        f_rpc = pool.submit(fetch_gf_daily_rpc, ticker)
-        f_page = pool.submit(fetch_gf_page_data, ticker)
-        rpc_points = f_rpc.result()
-        quote, series_1y = f_page.result()
-
-    # Gabungkan data historis harian dari RPC dan halaman 1Y Google Finance
     merged.update(rpc_points)
-    merged.update(series_1y)
+    if len(inline_points) > 1:
+        merged.update(inline_points)
 
-    # Sinkronkan harga penutupan terbaru dari quote utama Google Finance
     if quote and quote.get("price"):
         q_price = float(quote["price"])
         q_date = quote.get("date")
         last_known_date = max(merged.keys()) if merged else ""
 
         if q_date and q_date >= last_known_date:
-            merged[q_date] = q_price
+            target_date = q_date
         elif last_session_str > last_known_date:
-            merged[last_session_str] = q_price
+            target_date = last_session_str
         elif last_known_date:
-            merged[last_known_date] = q_price
+            target_date = last_known_date
+        else:
+            target_date = last_session_str
 
-    if len(merged) < 10:
+        merged[target_date] = q_price
+
+        # Cadangan previous close jika baru pertama kali dijalankan
+        if len(merged) < 2 and quote.get("prevClose"):
+            merged[prev_weekday_str(target_date)] = float(quote["prevClose"])
+
+    if len(merged) < 2:
         raise RuntimeError(f"Data Google Finance tidak mencukupi untuk {ticker}: hanya {len(merged)} hari.")
 
     s = pd.Series(merged, dtype=float).sort_index()
@@ -291,40 +352,39 @@ def build_stock_metrics(meta: dict, close: pd.Series) -> dict:
     prev_close = float(close.iloc[-2]) if len(close) >= 2 else last_close
     daily_change_pct = ((last_close - prev_close) / prev_close * 100.0) if prev_close > 0 else 0.0
 
-    # Posisi portofolio efektif berdasarkan lot (1 lot = 100 lembar)
     num_lots = int(INITIAL_CAPITAL // (last_close * 100))
     v0 = float(num_lots * last_close * 100)
 
     returns = close.pct_change().dropna()
-    eff_window = min(WINDOW, max(30, len(returns) - 1))
+    eff_window = min(WINDOW, max(1, len(returns) - 1)) if len(returns) > 1 else 1
     backtest_series = []
 
-    for i in range(eff_window, len(returns)):
-        win = returns.iloc[i - eff_window : i]
-        var_thresh = abs(float(np.quantile(win, ALPHA)))
-        realized_ret = float(returns.iloc[i])
-        realized_loss = -realized_ret
-        is_violation = bool(realized_loss > var_thresh)
+    if len(returns) > eff_window:
+        for i in range(eff_window, len(returns)):
+            win = returns.iloc[i - eff_window : i]
+            var_thresh = abs(float(np.quantile(win, ALPHA)))
+            realized_ret = float(returns.iloc[i])
+            realized_loss = -realized_ret
+            is_violation = bool(realized_loss > var_thresh)
 
-        backtest_series.append({
-            "date": str(returns.index[i]),
-            "lossPct": round(realized_loss * 100.0, 2),
-            "varPct": round(var_thresh * 100.0, 2),
-            "violation": is_violation,
-        })
+            backtest_series.append({
+                "date": str(returns.index[i]),
+                "lossPct": round(realized_loss * 100.0, 2),
+                "varPct": round(var_thresh * 100.0, 2),
+                "violation": is_violation,
+            })
 
-    recent_returns = returns.tail(eff_window)
-    var_99 = abs(float(np.quantile(recent_returns, ALPHA)))
-    tail_losses = recent_returns[recent_returns <= -var_99]
+    recent_returns = returns.tail(WINDOW)
+    var_99 = abs(float(np.quantile(recent_returns, ALPHA))) if len(recent_returns) > 0 else 0.0
+    tail_losses = recent_returns[recent_returns <= -var_99] if len(recent_returns) > 0 else pd.Series(dtype=float)
     es_99 = abs(float(tail_losses.mean())) if len(tail_losses) > 0 else var_99
-    worst_loss = abs(float(returns.min()))
-    sigma = float(recent_returns.std())
+    worst_loss = abs(float(returns.min())) if len(returns) > 0 else 0.0
+    sigma = float(recent_returns.std()) if len(recent_returns) > 1 else 0.0
 
     violations_count = sum(1 for item in backtest_series if item["violation"])
     test_days = len(backtest_series)
     lr_pof, p_hat, passed = kupiec_pof_test(violations_count, test_days, ALPHA)
 
-    # Pure direct market drop scenarios (-5%, -10%, -15%, -20%) dari posisi efektif V0
     stress_scenarios = {}
     for shock in [5, 10, 15, 20]:
         shock_pct = -float(shock)
@@ -341,7 +401,7 @@ def build_stock_metrics(meta: dict, close: pd.Series) -> dict:
 
     print(
         f"  -> [Google Finance] {ticker}: Close = {format_idr(last_close)} "
-        f"pada {last_date} ({daily_change_pct:+.2f}%) | Total hari: {len(close)}"
+        f"pada {last_date} ({daily_change_pct:+.2f}%) | Total hari historis: {len(close)}"
     )
 
     return {
@@ -383,13 +443,26 @@ def main():
     stocks_data = {}
     latest_dates = []
 
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(STOCKS)) as pool:
+        future_map = {
+            pool.submit(
+                fetch_stock_from_google_finance,
+                meta["ticker"],
+                cached_map.get(meta["ticker"], {}),
+                last_session_str,
+            ): meta
+            for meta in STOCKS
+        }
+        results_by_ticker = {}
+        for fut in concurrent.futures.as_completed(future_map):
+            meta = future_map[fut]
+            close_series = fut.result()
+            results_by_ticker[meta["ticker"]] = build_stock_metrics(meta, close_series)
+
     for meta in STOCKS:
-        ticker = meta["ticker"]
-        print(f"Mengambil data {ticker}:IDX dari Google Finance...")
-        close_series = fetch_stock_from_google_finance(ticker, cached_map.get(ticker, {}), last_session_str)
-        stock_entry = build_stock_metrics(meta, close_series)
-        stocks_data[ticker] = stock_entry
-        latest_dates.append(stock_entry["lastDate"])
+        t = meta["ticker"]
+        stocks_data[t] = results_by_ticker[t]
+        latest_dates.append(results_by_ticker[t]["lastDate"])
 
     output = {
         "generatedAt": now_wib_str,
