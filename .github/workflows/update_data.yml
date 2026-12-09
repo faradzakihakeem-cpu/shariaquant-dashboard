@@ -2,9 +2,10 @@ name: Auto Update IDX Close Prices
 
 on:
   schedule:
-    # Senin - Jumat pukul 17:30 WIB (10:30 UTC) & 20:30 WIB (13:30 UTC)
+    # Senin - Jumat pukul 17:30 WIB (10:30 UTC), 20:30 WIB (13:30 UTC), & 01:00 WIB (18:00 UTC)
     - cron: '30 10 * * 1-5'
     - cron: '30 13 * * 1-5'
+    - cron: '0 18 * * 1-5'
   workflow_dispatch:
 
 permissions:
