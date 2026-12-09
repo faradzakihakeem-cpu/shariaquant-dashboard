@@ -2,18 +2,21 @@ name: Auto Update IDX Close Prices
 
 on:
   schedule:
-    # Senin - Jumat pukul 17:00 WIB (10:00 UTC) & 20:00 WIB (13:00 UTC)
-    - cron: '0 10 * * 1-5'
+    # 16:30 WIB (09:30 UTC) — tepat setelah BEI tutup & Google Finance posting harga close
+    - cron: '30 9 * * 1-5'
+    # 17:15 WIB (10:15 UTC) — pengecekan susulan jika terjadi antrean server
+    - cron: '15 10 * * 1-5'
+    # 20:00 WIB (13:00 UTC) — sinkronisasi verifikasi malam
     - cron: '0 13 * * 1-5'
   workflow_dispatch:
 
 permissions:
   contents: write
-  pages: write
 
 jobs:
-  update-json:
+  update-idx-data:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -21,29 +24,25 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.11'
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install curl_cffi pandas numpy yfinance
+          pip install yfinance pandas numpy
 
-      - name: Generate updated data.json
-        run: python generate_data.py
+      - name: Fetch Google Finance IDX Close & Recalculate Risk Metrics
+        run: |
+          python generate_data.py
 
-      - name: Commit and push data.json
+      - name: Commit and push updated data.json
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
           git add data.json
           if git diff --staged --quiet; then
-            echo "Tidak ada perubahan data baru."
+            echo "Tidak ada perubahan harga close baru."
           else
-            git commit -m "Auto-update IDX daily close prices from Investing.com"
+            git commit -m "chore(data): auto-update IDX close & risk calculations via Google Finance"
             git push
           fi
-
-      - name: Trigger GitHub Pages deployment
-        run: gh api -X POST /repos/${{ github.repository }}/pages/builds
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
