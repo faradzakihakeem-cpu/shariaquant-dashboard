@@ -1,35 +1,49 @@
-name: Update Harga Close Harian
+name: Auto Update IDX Close Prices
 
 on:
   schedule:
+    # Senin - Jumat pukul 17:30 WIB (10:30 UTC) & 20:30 WIB (13:30 UTC)
     - cron: '30 10 * * 1-5'
+    - cron: '30 13 * * 1-5'
   workflow_dispatch:
 
 permissions:
   contents: write
+  pages: write
 
 jobs:
   update-json:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repo
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Python
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
       - name: Install dependencies
-        run: pip install yfinance pandas numpy scipy
+        run: |
+          python -m pip install --upgrade pip
+          pip install yfinance pandas numpy
 
-      - name: Generate data.json terbaru
+      - name: Generate updated data.json
         run: python generate_data.py
 
-      - name: Commit & push jika ada perubahan
+      - name: Commit and push data.json
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
           git add data.json
-          git diff --staged --quiet || git commit -m "Update harga close harian"
-          git push
+          if git diff --staged --quiet; then
+            echo "Tidak ada perubahan data baru."
+          else
+            git commit -m "Auto-update IDX daily close prices & risk metrics"
+            git push
+          fi
+
+      - name: Trigger GitHub Pages deployment
+        run: gh api -X POST /repos/${{ github.repository }}/pages/builds
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
