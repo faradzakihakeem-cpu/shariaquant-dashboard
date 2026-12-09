@@ -1,543 +1,920 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ShariaQuant — Tail-Risk & Backtesting Dashboard (IDX)</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <title>ShariaQuant — IDX Islamic Banking Tail-Risk & Stress Testing</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>
-    body {
-      background-color: #020617;
-      color: #f8fafc;
-      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    :root {
+      --bg-body: #090d16;
+      --bg-card: #111827;
+      --bg-card-alt: #161f33;
+      --border: #1e293b;
+      --border-hover: #334155;
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent: #10b981;
+      --danger: #ef4444;
+      --warning: #f59e0b;
     }
-    input[type="date"] {
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-body);
+      color: var(--text-primary);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      line-height: 1.5;
+      padding: 24px 20px 36px;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #10b981, #059669);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 16px;
+      color: #052e16;
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.25);
+    }
+
+    .brand-title h1 {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-title p {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+    }
+
+    /* Daily Close Strip */
+    .close-strip-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 20px;
+    }
+
+    .close-strip-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .close-strip-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .close-strip-date {
+      font-size: 12px;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--accent);
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      padding: 3px 10px;
+      border-radius: 6px;
+    }
+
+    .close-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+
+    .price-card {
+      background: var(--bg-card-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .price-card:hover {
+      border-color: var(--border-hover);
+      transform: translateY(-1px);
+    }
+
+    .price-card.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.25);
+    }
+
+    .price-card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    .ticker-pill {
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .ticker-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .change-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+
+    .change-pos {
+      color: #34d399;
+      background: rgba(16, 185, 129, 0.14);
+    }
+
+    .change-neg {
+      color: #f87171;
+      background: rgba(239, 68, 68, 0.14);
+    }
+
+    .change-flat {
+      color: #94a3b8;
+      background: rgba(148, 163, 184, 0.14);
+    }
+
+    .price-value {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .price-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Chart Card */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 20px;
+    }
+
+    .chart-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .chart-title-group h2 {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .ticker-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .ticker-tab {
+      background: var(--bg-card-alt);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .ticker-tab:hover {
+      border-color: var(--border-hover);
+      color: var(--text-primary);
+    }
+
+    .ticker-tab.active {
+      background: rgba(16, 185, 129, 0.15);
+      border-color: var(--accent);
+      color: #34d399;
+    }
+
+    /* Aligned Filter Controls */
+    .chart-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .range-buttons {
+      display: inline-flex;
+      background: var(--bg-card-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .range-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 5px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .range-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .range-btn.active {
+      background: var(--accent);
+      color: #052e16;
+    }
+
+    .date-inputs {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-card-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    .date-inputs input[type="date"] {
+      background: transparent;
+      border: none;
+      color: var(--text-primary);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      outline: none;
       color-scheme: dark;
     }
-    input[type="date"]::-webkit-calendar-picker-indicator {
-      cursor: pointer;
-      opacity: 0.85;
+
+    /* KPI Strip inside Chart */
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
     }
-    input[type="date"]::-webkit-calendar-picker-indicator:hover {
-      opacity: 1;
+
+    .kpi-box {
+      background: var(--bg-card-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
     }
-    .no-scrollbar::-webkit-scrollbar {
-      display: none;
+
+    .kpi-label {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-bottom: 2px;
     }
-    .no-scrollbar {
-      -ms-overflow-style: none;
-      scrollbar-width: none;
+
+    .kpi-val {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .chart-canvas-wrap {
+      position: relative;
+      height: 310px;
+      width: 100%;
+    }
+
+    /* Table Card */
+    .table-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .table-header h2 {
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .table-updated {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: visible;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    thead th {
+      text-align: right;
+      padding: 10px 10px;
+      color: var(--text-secondary);
+      font-weight: 600;
+      font-size: 11.5px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    thead th:first-child {
+      text-align: left;
+    }
+
+    tbody td {
+      padding: 12px 10px;
+      text-align: right;
+      border-bottom: 1px solid rgba(30, 41, 59, 0.7);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    tbody td:first-child {
+      text-align: left;
+      font-family: 'Inter', sans-serif;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    tbody tr:hover {
+      background: rgba(22, 31, 51, 0.65);
+    }
+
+    .asset-cell {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .asset-ticker {
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .asset-name {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .status-pass {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(16, 185, 129, 0.14);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    .status-fail {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(239, 68, 68, 0.14);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.3);
+    }
+
+    .loss-text {
+      color: #f87171;
+    }
+
+    /* Footer */
+    .footer {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .footer a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 500;
+    }
+
+    .footer a:hover {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 1024px) {
+      .close-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .kpi-row {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .table-wrap {
+        overflow-x: auto;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .close-grid {
+        grid-template-columns: 1fr;
+      }
+      .kpi-row {
+        grid-template-columns: 1fr;
+      }
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col">
-
-  <!-- HEADER & TICKER FILTER -->
-  <header class="sticky top-0 z-30 bg-slate-950/90 backdrop-blur border-b border-slate-800">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-      <div>
-        <div class="flex items-center gap-2.5">
-          <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-          <h1 class="text-xl font-bold tracking-tight text-white">ShariaQuant <span class="text-emerald-400">IDX</span></h1>
-          <span class="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">VaR 99% &bull; ES &bull; Stress Test</span>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div class="brand">
+        <div class="brand-badge">SQ</div>
+        <div class="brand-title">
+          <h1>ShariaQuant</h1>
+          <p>IDX Islamic Banking Tail-Risk &amp; Market Crash Stress Testing</p>
         </div>
-        <p class="text-xs text-slate-400 mt-1">Quantitative Tail-Risk Analytics — IDX-Listed Islamic Commercial Banks (Initial Capital IDR 100M)</p>
       </div>
-
-      <!-- Ticker Tabs (Default: PNBS leftmost) -->
-      <div class="flex flex-wrap items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800" id="ticker-tabs">
-        <button data-ticker="PNBS" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-emerald-500 text-slate-950">PNBS</button>
-        <button data-ticker="BTPS" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800">BTPS</button>
-        <button data-ticker="BRIS" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800">BRIS</button>
-        <button data-ticker="BANK" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800">BANK</button>
+      <div class="header-meta">
+        <span class="live-dot"></span>
+        <span id="header-source">Source: Google Finance (IDX)</span>
       </div>
-    </div>
-  </header>
+    </header>
 
-  <!-- DAILY CLOSE PRICE STRIP -->
-  <section class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 mt-5">
-    <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
-      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div class="flex items-center gap-2">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Daily Close Prices (IDX)
-          </h2>
-          <span class="text-[11px] text-slate-500 hidden sm:inline">&bull; Click card to select ticker</span>
+    <!-- Daily Close Prices Strip -->
+    <section class="close-strip-card">
+      <div class="close-strip-header">
+        <div class="close-strip-title">
+          <span>Daily Close Prices (IDX)</span>
         </div>
-        <span id="market-close-date" class="text-xs font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
-          Loading date...
-        </span>
+        <div class="close-strip-date" id="strip-close-date">Close: Loading...</div>
       </div>
-      <div id="daily-close-cards" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
-    </div>
-  </section>
-
-  <!-- MAIN CONTENT -->
-  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 flex-1">
-
-    <!-- Alert Banner -->
-    <div id="error-banner" class="hidden bg-rose-500/10 border border-rose-500/30 text-rose-300 rounded-xl p-4 text-xs"></div>
-
-    <!-- 4 PRIMARY KPI CARDS -->
-    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <!-- KPI 1: VaR 99% -->
-      <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
-        <div class="text-xs text-slate-400 font-medium">99% Value at Risk (1-Day VaR)</div>
-        <div id="kpi-var-pct" class="text-2xl font-bold text-rose-400 mt-1.5">-</div>
-        <div id="kpi-var-idr" class="text-xs font-mono text-slate-300 mt-1">-</div>
-        <div class="text-[11px] text-slate-500 mt-2">Maximum expected daily loss at 99% confidence</div>
-      </div>
-
-      <!-- KPI 2: Expected Shortfall -->
-      <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
-        <div class="text-xs text-slate-400 font-medium">99% Expected Shortfall (CVaR)</div>
-        <div id="kpi-es-pct" class="text-2xl font-bold text-amber-400 mt-1.5">-</div>
-        <div id="kpi-es-idr" class="text-xs font-mono text-slate-300 mt-1">-</div>
-        <div class="text-[11px] text-slate-500 mt-2">Average loss on days exceeding 99% VaR</div>
-      </div>
-
-      <!-- KPI 3: Maximum Historical Loss -->
-      <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
-        <div class="text-xs text-slate-400 font-medium">Maximum Historical Loss</div>
-        <div id="kpi-worst-pct" class="text-2xl font-bold text-purple-400 mt-1.5">-</div>
-        <div id="kpi-worst-idr" class="text-xs font-mono text-slate-300 mt-1">-</div>
-        <div class="text-[11px] text-slate-500 mt-2">Worst single-day drawdown since 2021</div>
-      </div>
-
-      <!-- KPI 4: Violations -->
-      <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
-        <div class="flex items-center justify-between">
-          <span class="text-xs text-slate-400 font-medium">Violations</span>
-          <span id="kpi-pass-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">-</span>
-        </div>
-        <div id="kpi-violations" class="text-2xl font-bold text-sky-400 mt-1.5">-</div>
-        <div id="kpi-violation-rate" class="text-xs text-slate-300 mt-1">-</div>
-        <div id="kpi-violation-desc" class="text-[11px] text-slate-500 mt-2">Days where realized daily loss breached the 99% VaR limit</div>
-      </div>
+      <div class="close-grid" id="close-cards-grid"></div>
     </section>
 
-    <!-- ROLLING BACKTEST CHART -->
-    <section class="bg-slate-900/80 border border-slate-800 rounded-xl p-5">
-      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-4">
-        <div class="min-w-0">
-          <h2 id="chart-title" class="text-sm font-bold text-white">Rolling VaR 99% vs Realized Loss (%)</h2>
-          <p id="chart-subtitle" class="text-xs text-slate-400 mt-0.5">Legend: Inverted scale starting from 0%—the dashed red line shows the 99% VaR threshold, while downward spikes breaching the line indicate VaR violations.</p>
+    <!-- Interactive Historical VaR Backtest Chart -->
+    <section class="card">
+      <div class="chart-header">
+        <div class="chart-title-group">
+          <h2 id="chart-heading">99% Historical VaR Backtest — BRIS</h2>
+          <div class="ticker-tabs" id="ticker-tabs"></div>
         </div>
-
-        <!-- Date Range Controls: 3M -> 6M -> YTD -> 1Y -> All + Custom Date right beside All -->
-        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-          <div class="flex items-center gap-1 bg-slate-950/90 p-1 rounded-lg border border-slate-800 shrink-0" id="chart-range-tabs">
-            <button data-range="3M" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">3M</button>
-            <button data-range="6M" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">6M</button>
-            <button data-range="YTD" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition bg-emerald-500 text-slate-950">YTD</button>
-            <button data-range="1Y" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">1Y</button>
-            <button data-range="ALL" class="range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800">All</button>
+        <div class="chart-controls">
+          <div class="range-buttons" id="range-buttons">
+            <button class="range-btn" data-range="3M">3M</button>
+            <button class="range-btn" data-range="6M">6M</button>
+            <button class="range-btn" data-range="YTD">YTD</button>
+            <button class="range-btn active" data-range="1Y">1Y</button>
+            <button class="range-btn" data-range="ALL">All</button>
           </div>
-
-          <div id="chart-custom-date-box" class="flex items-center gap-1.5 bg-slate-950/90 px-2.5 py-1.5 rounded-lg border border-slate-800 hover:border-slate-700 transition text-[11px] shrink-0">
-            <span class="text-slate-400 font-medium">From</span>
-            <input type="date" id="chart-start-date" aria-label="Start Date" class="bg-transparent text-slate-100 font-mono text-[11px] focus:outline-none cursor-pointer" />
-            <span class="text-slate-500">&ndash;</span>
-            <input type="date" id="chart-end-date" aria-label="End Date" class="bg-transparent text-slate-100 font-mono text-[11px] focus:outline-none cursor-pointer" />
+          <div class="date-inputs">
+            <span>From</span>
+            <input type="date" id="date-from" />
+            <span>To</span>
+            <input type="date" id="date-to" />
           </div>
         </div>
       </div>
 
-      <div class="relative h-72 sm:h-80 w-full">
-        <div id="chart-empty-msg" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-400 bg-slate-950/60 rounded-lg border border-dashed border-slate-800 z-10">
-          No trading data available in the selected date range (e.g., weekend or market holiday).
-        </div>
-        <canvas id="backtestChart"></canvas>
+      <div class="kpi-row" id="kpi-row"></div>
+
+      <div class="chart-canvas-wrap">
+        <canvas id="varChart"></canvas>
       </div>
     </section>
 
-    <!-- SCORECARD & MARKET CRASH STRESS TESTING TABLE -->
-    <section class="bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden">
-      <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-bold text-white">Quantitative Tail-Risk &amp; Market Crash Stress Testing</h2>
-          <p class="text-xs text-slate-400 mt-0.5">Simulated direct IDR loss under market drop scenarios (-5%, -10%, -15%, -20%) on lot-adjusted position (IDR 100M budget)</p>
-        </div>
-        <span id="generated-at" class="text-[11px] font-mono text-slate-500"></span>
+    <!-- Quantitative Tail-Risk & Market Drop Table -->
+    <section class="card">
+      <div class="table-header">
+        <h2>Quantitative Tail-Risk &amp; Market Crash Stress Testing</h2>
+        <div class="table-updated" id="table-updated">Updated: -</div>
       </div>
-
-      <div class="overflow-x-auto no-scrollbar">
-        <table class="w-full text-left border-collapse text-xs">
+      <div class="table-wrap">
+        <table>
           <thead>
-            <tr class="bg-slate-950/80 text-slate-400 border-b border-slate-800 text-[11px] font-semibold">
-              <th class="py-3 px-3.5">Ticker</th>
-              <th class="py-3 px-3">Close Price</th>
-              <th class="py-3 px-3 text-right">VaR (99%)</th>
-              <th class="py-3 px-3 text-right">Expected Shortfall (99%)</th>
-              <th class="py-3 px-3 text-right">Maximum Historical Loss</th>
-              <th class="py-3 px-3 text-right whitespace-nowrap text-amber-400/90">Market Drop (-5%)</th>
-              <th class="py-3 px-3 text-right whitespace-nowrap text-orange-400/90">Market Drop (-10%)</th>
-              <th class="py-3 px-3 text-right whitespace-nowrap text-rose-400/90">Market Drop (-15%)</th>
-              <th class="py-3 px-3.5 text-right whitespace-nowrap text-red-500">Market Drop (-20%)</th>
+            <tr>
+              <th>Asset (IDX)</th>
+              <th>Close</th>
+              <th>99% VaR</th>
+              <th>99% ES</th>
+              <th>Kupiec POF</th>
+              <th>Drop -5%</th>
+              <th>Drop -10%</th>
+              <th>Drop -15%</th>
+              <th>Drop -20%</th>
             </tr>
           </thead>
-          <tbody id="scorecard-body" class="divide-y divide-slate-800/70"></tbody>
+          <tbody id="risk-table-body"></tbody>
         </table>
       </div>
     </section>
 
-  </main>
-
-  <footer class="border-t border-slate-800/80 py-6 text-center text-xs text-slate-500 space-y-1.5">
-    <div>ShariaQuant Analytics &bull; Historical Data via Yahoo Finance (IDX) &bull; Automated Daily Updates</div>
-    <div class="text-slate-400 font-medium">
-      Designed &amp; Developed by <span class="text-emerald-400 font-semibold">Faradzaki Rahman Rayhan Hakeem</span>
-    </div>
-  </footer>
+    <!-- Footer with Google Finance Attribution -->
+    <footer class="footer">
+      <div>
+        Data Source: <a href="https://www.google.com/finance/quote/BRIS:IDX" target="_blank" rel="noopener noreferrer">Google Finance (IDX)</a> &bull; Modal Awal Rp100.000.000 (Lot-Adjusted V<sub>0</sub>) &bull; 99% Confidence Level (Rolling 250-Day Window)
+      </div>
+      <div id="footer-sync-info">Auto-sync IDX Close via GitHub Actions</div>
+    </footer>
+  </div>
 
   <script>
-    let globalData = null;
-    let activeTicker = 'PNBS';
-    let chartRangeMode = 'YTD';
-    let chartInstance = null;
+    const TICKER_ORDER = ['PNBS', 'BTPS', 'BRIS', 'BANK'];
+    let appData = null;
+    let selectedTicker = 'BRIS';
+    let selectedRange = '1Y';
+    let varChartInstance = null;
 
-    function formatIDR(val) {
-      if (val === undefined || val === null || isNaN(val)) return '-';
-      const sign = val < 0 ? '-' : '';
-      const abs = Math.round(Math.abs(val)).toLocaleString('id-ID');
-      return `${sign}Rp${abs}`;
+    function formatIdr(num) {
+      const sign = num < 0 ? '-' : '';
+      const absVal = Math.round(Math.abs(num));
+      return sign + 'Rp' + absVal.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     }
 
-    function updateRangeControlsUI() {
-      document.querySelectorAll('.range-btn').forEach(btn => {
-        const isSelected = btn.dataset.range === chartRangeMode;
-        btn.className = isSelected
-          ? 'range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition bg-emerald-500 text-slate-950'
-          : 'range-btn px-2.5 py-1 rounded text-[11px] font-semibold transition text-slate-300 hover:bg-slate-800';
-      });
+    function renderCloseStrip() {
+      const grid = document.getElementById('close-cards-grid');
+      const latestDate = appData.allSummary?.latestDate || '-';
+      document.getElementById('strip-close-date').textContent = `Close: ${latestDate} • Google Finance`;
 
-      const customBox = document.getElementById('chart-custom-date-box');
-      if (customBox) {
-        customBox.className = chartRangeMode === 'CUSTOM'
-          ? 'flex items-center gap-1.5 bg-slate-900 px-2.5 py-1.5 rounded-lg border border-emerald-500/70 transition text-[11px] shrink-0'
-          : 'flex items-center gap-1.5 bg-slate-950/90 px-2.5 py-1.5 rounded-lg border border-slate-800 hover:border-slate-700 transition text-[11px] shrink-0';
-      }
-    }
-
-    function setActiveTicker(ticker) {
-      activeTicker = ticker;
-      document.querySelectorAll('.tab-btn').forEach(btn => {
-        const isSelected = btn.dataset.ticker === ticker;
-        btn.className = isSelected
-          ? 'tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-emerald-500 text-slate-950'
-          : 'tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:bg-slate-800';
-      });
-      renderDashboard();
-    }
-
-    function setChartRangeMode(mode) {
-      chartRangeMode = mode;
-      updateRangeControlsUI();
-      if (globalData) renderChart(globalData);
-    }
-
-    function renderDailyCloseCards(data) {
-      const dateEl = document.getElementById('market-close-date');
-      const gridEl = document.getElementById('daily-close-cards');
-      const latestDate = data.allSummary?.latestDate || Object.values(data.stocks)[0]?.lastDate || '-';
-      dateEl.textContent = 'Close: ' + latestDate;
-
-      gridEl.innerHTML = Object.values(data.stocks).map(s => {
-        const change = Number(s.dailyChangePct ?? 0);
-        const isUp = change >= 0;
-        const badgeColor = isUp ? 'text-emerald-400' : 'text-rose-400';
-        const sign = isUp ? '+' : '';
-        const isSelected = activeTicker === s.ticker;
-        const borderClass = isSelected
-          ? 'border-emerald-500/70 bg-slate-900'
-          : 'border-slate-800/80 bg-slate-950/70 hover:border-slate-700';
+      grid.innerHTML = TICKER_ORDER.map((ticker) => {
+        const s = appData.stocks[ticker];
+        if (!s) return '';
+        const chg = Number(s.dailyChangePct || 0);
+        const chgClass = chg > 0 ? 'change-pos' : chg < 0 ? 'change-neg' : 'change-flat';
+        const chgSign = chg > 0 ? '+' : '';
+        const activeClass = ticker === selectedTicker ? 'active' : '';
 
         return `
-          <button onclick="setActiveTicker('${s.ticker}')" class="text-left ${borderClass} border rounded-lg p-3 transition cursor-pointer">
-            <div class="flex items-center justify-between">
-              <span class="font-bold text-sm text-white">${s.ticker}</span>
-              <span class="text-xs font-mono ${badgeColor}">${sign}${change.toFixed(2)}%</span>
+          <div class="price-card ${activeClass}" onclick="selectTicker('${ticker}')">
+            <div class="price-card-top">
+              <span class="ticker-pill">
+                <span class="ticker-dot" style="background:${s.color}"></span>
+                ${s.ticker}
+              </span>
+              <span class="change-badge ${chgClass}">${chgSign}${chg.toFixed(2)}%</span>
             </div>
-            <div class="text-lg font-bold text-slate-100 mt-1">${s.lastCloseFormatted || '-'}</div>
-            <div class="text-[11px] text-slate-400 mt-0.5">${s.lastDate || '-'}</div>
-          </button>
+            <div class="price-value">${s.lastCloseFormatted}</div>
+            <div class="price-sub">${s.name}</div>
+          </div>
         `;
       }).join('');
     }
 
-    function renderKPIs(data) {
-      const passBadge = document.getElementById('kpi-pass-badge');
-      const s = data.stocks[activeTicker];
-      if (!s) return;
-
-      document.getElementById('kpi-var-pct').textContent = `${s.varPct}%`;
-      document.getElementById('kpi-var-idr').textContent = formatIDR(s.varIdr);
-      document.getElementById('kpi-es-pct').textContent = `${s.esPct}%`;
-      document.getElementById('kpi-es-idr').textContent = formatIDR(s.esIdr);
-      document.getElementById('kpi-worst-pct').textContent = `${s.worstPct}%`;
-      document.getElementById('kpi-worst-idr').textContent = formatIDR(s.worstIdr);
-      document.getElementById('kpi-violations').textContent = `${s.violations} / ${s.testDays} days`;
-      document.getElementById('kpi-violation-rate').textContent = `Occurred on ${s.pHat}% of observed trading days`;
-
-      if (s.pass) {
-        passBadge.textContent = 'ACCEPTABLE';
-        passBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
-      } else {
-        passBadge.textContent = 'NEEDS REVIEW';
-        passBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30';
-      }
+    function renderTickerTabs() {
+      const container = document.getElementById('ticker-tabs');
+      container.innerHTML = TICKER_ORDER.map((ticker) => {
+        const activeClass = ticker === selectedTicker ? 'active' : '';
+        return `<button class="ticker-tab ${activeClass}" onclick="selectTicker('${ticker}')">${ticker}</button>`;
+      }).join('');
     }
 
-    function filterBacktestSeries(fullSeries) {
-      if (!fullSeries || fullSeries.length === 0) return [];
-      const minDate = fullSeries[0].date.slice(0, 10);
-      const maxDate = fullSeries[fullSeries.length - 1].date.slice(0, 10);
-      const latestYear = maxDate.slice(0, 4);
-
-      const startInput = document.getElementById('chart-start-date');
-      const endInput = document.getElementById('chart-end-date');
-      startInput.min = minDate;
-      startInput.max = maxDate;
-      endInput.min = minDate;
-      endInput.max = maxDate;
-
-      let filtered = fullSeries;
-
-      if (chartRangeMode === '3M') {
-        const dt = new Date(maxDate + 'T00:00:00');
-        dt.setMonth(dt.getMonth() - 3);
-        const cutoff = dt.toISOString().slice(0, 10);
-        filtered = fullSeries.filter(d => d.date.slice(0, 10) >= cutoff);
-      } else if (chartRangeMode === '6M') {
-        const dt = new Date(maxDate + 'T00:00:00');
-        dt.setMonth(dt.getMonth() - 6);
-        const cutoff = dt.toISOString().slice(0, 10);
-        filtered = fullSeries.filter(d => d.date.slice(0, 10) >= cutoff);
-      } else if (chartRangeMode === 'YTD') {
-        filtered = fullSeries.filter(d => d.date.slice(0, 10).startsWith(latestYear));
-        if (filtered.length < 2) filtered = fullSeries.slice(-250);
-      } else if (chartRangeMode === '1Y') {
-        const dt = new Date(maxDate + 'T00:00:00');
-        dt.setFullYear(dt.getFullYear() - 1);
-        const cutoff = dt.toISOString().slice(0, 10);
-        filtered = fullSeries.filter(d => d.date.slice(0, 10) >= cutoff);
-      } else if (chartRangeMode === 'CUSTOM') {
-        const sVal = startInput.value || minDate;
-        const eVal = endInput.value || maxDate;
-        filtered = fullSeries.filter(d => {
-          const itemDate = d.date.slice(0, 10);
-          return itemDate >= sVal && itemDate <= eVal;
-        });
-      }
-
-      if (filtered.length > 0 && chartRangeMode !== 'CUSTOM') {
-        startInput.value = filtered[0].date.slice(0, 10);
-        endInput.value = filtered[filtered.length - 1].date.slice(0, 10);
-      }
-
-      return filtered;
+    function renderKpiRow(stock) {
+      const kpiRow = document.getElementById('kpi-row');
+      kpiRow.innerHTML = `
+        <div class="kpi-box">
+          <div class="kpi-label">Effective Position (V<sub>0</sub> &bull; ${stock.numLots.toLocaleString('id-ID')} Lots)</div>
+          <div class="kpi-val">${stock.v0Formatted}</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">99% Daily VaR (${stock.varPct.toFixed(2)}%)</div>
+          <div class="kpi-val loss-text">${formatIdr(stock.varIdr)}</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">99% Expected Shortfall (${stock.esPct.toFixed(2)}%)</div>
+          <div class="kpi-val loss-text">${formatIdr(stock.esIdr)}</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">Kupiec POF Backtest (${stock.violations}/${stock.testDays} Violations)</div>
+          <div class="kpi-val">LR ${stock.lrPof.toFixed(3)} (${stock.pass ? 'PASS' : 'FAIL'})</div>
+        </div>
+      `;
     }
 
-    function renderChart(data) {
-      const stock = data.stocks[activeTicker];
-      if (!stock || !stock.backtestSeries) return;
+    function applyRangeToDates(series) {
+      if (!series || series.length === 0) return;
+      const lastDateStr = series[series.length - 1].date;
+      const firstDateStr = series[0].date;
+      const endDate = new Date(lastDateStr + 'T00:00:00');
+      let startDate = new Date(firstDateStr + 'T00:00:00');
 
-      const series = filterBacktestSeries(stock.backtestSeries);
-      const emptyMsg = document.getElementById('chart-empty-msg');
-
-      document.getElementById('chart-title').textContent =
-        `Rolling VaR 99% vs Realized Loss — ${stock.ticker} (${stock.name})`;
-
-      if (series.length === 0) {
-        if (emptyMsg) emptyMsg.classList.remove('hidden');
-        if (chartInstance) {
-          chartInstance.destroy();
-          chartInstance = null;
-        }
-        return;
-      } else if (emptyMsg) {
-        emptyMsg.classList.add('hidden');
+      if (selectedRange === '3M') {
+        startDate = new Date(endDate);
+        startDate.setMonth(startDate.getMonth() - 3);
+      } else if (selectedRange === '6M') {
+        startDate = new Date(endDate);
+        startDate.setMonth(startDate.getMonth() - 6);
+      } else if (selectedRange === 'YTD') {
+        startDate = new Date(endDate.getFullYear(), 0, 1);
+      } else if (selectedRange === '1Y') {
+        startDate = new Date(endDate);
+        startDate.setFullYear(startDate.getFullYear() - 1);
       }
 
-      const labels = series.map(d => d.date.slice(0, 10));
-      const lossData = series.map(d => -Math.abs(d.lossPct));
-      const varData = series.map(d => -Math.abs(d.varPct));
-      const sparseRadius = series.length <= 5 ? 4 : 0;
-      const pointRadii = series.map(d => d.violation ? 4 : sparseRadius);
-      const pointColors = series.map(d => d.violation ? '#F43F5E' : (stock.color || '#38BDF8'));
+      const minDate = new Date(firstDateStr + 'T00:00:00');
+      if (startDate < minDate) startDate = minDate;
 
-      const ctx = document.getElementById('backtestChart').getContext('2d');
-      if (chartInstance) chartInstance.destroy();
+      document.getElementById('date-from').value = startDate.toISOString().slice(0, 10);
+      document.getElementById('date-to').value = lastDateStr;
+    }
 
-      chartInstance = new Chart(ctx, {
+    function renderChart() {
+      const stock = appData.stocks[selectedTicker];
+      if (!stock) return;
+
+      document.getElementById('chart-heading').textContent =
+        `99% Historical VaR Backtest — ${stock.ticker} (${stock.name})`;
+      renderKpiRow(stock);
+
+      const fromVal = document.getElementById('date-from').value;
+      const toVal = document.getElementById('date-to').value;
+
+      const filtered = stock.backtestSeries.filter((pt) => {
+        if (fromVal && pt.date < fromVal) return false;
+        if (toVal && pt.date > toVal) return false;
+        return true;
+      });
+
+      const labels = filtered.map((d) => d.date);
+      const lossData = filtered.map((d) => d.lossPct);
+      const varData = filtered.map((d) => d.varPct);
+      const violationPoints = filtered.map((d) => (d.violation ? d.lossPct : null));
+
+      const ctx = document.getElementById('varChart').getContext('2d');
+      if (varChartInstance) {
+        varChartInstance.destroy();
+      }
+
+      varChartInstance = new Chart(ctx, {
         type: 'line',
         data: {
           labels,
           datasets: [
             {
-              label: 'Daily Loss',
+              label: 'Realized Daily Loss (%)',
               data: lossData,
-              borderColor: stock.color || '#38BDF8',
-              backgroundColor: 'rgba(56, 189, 248, 0.14)',
-              borderWidth: 1.6,
-              pointRadius: pointRadii,
-              pointHoverRadius: 5,
-              pointBackgroundColor: pointColors,
-              pointBorderColor: pointColors,
-              fill: true,
-              tension: 0.15
+              borderColor: stock.color,
+              backgroundColor: 'rgba(16, 185, 129, 0.08)',
+              borderWidth: 1.5,
+              pointRadius: 0,
+              tension: 0.15,
             },
             {
-              label: 'VaR Limit (99%)',
+              label: '99% VaR Threshold (%)',
               data: varData,
-              borderColor: '#F43F5E',
-              borderWidth: 1.6,
+              borderColor: '#f59e0b',
               borderDash: [5, 4],
-              pointRadius: series.length <= 5 ? 3 : 0,
-              fill: false,
-              tension: 0.15
-            }
-          ]
+              borderWidth: 1.6,
+              pointRadius: 0,
+              tension: 0.1,
+            },
+            {
+              label: 'VaR Violation',
+              data: violationPoints,
+              borderColor: '#ef4444',
+              backgroundColor: '#ef4444',
+              pointRadius: 4,
+              pointHoverRadius: 6,
+              showLine: false,
+            },
+          ],
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          interaction: { mode: 'index', intersect: false },
+          interaction: {
+            mode: 'index',
+            intersect: false,
+          },
           plugins: {
             legend: {
-              labels: { color: '#cbd5e1', font: { size: 11 } }
+              labels: {
+                color: '#cbd5e1',
+                font: { family: 'Inter', size: 12 },
+              },
             },
             tooltip: {
-              callbacks: {
-                label: ctx => `${ctx.dataset.label}: ${Number(ctx.parsed.y).toFixed(2)}%`
-              }
-            }
+              backgroundColor: '#0f172a',
+              borderColor: '#334155',
+              borderWidth: 1,
+              titleFont: { family: 'JetBrains Mono', size: 12 },
+              bodyFont: { family: 'JetBrains Mono', size: 12 },
+            },
           },
           scales: {
             x: {
-              ticks: { color: '#64748b', maxTicksLimit: 10, font: { size: 10 } },
-              grid: { color: 'rgba(30, 41, 59, 0.5)' }
+              ticks: {
+                color: '#64748b',
+                maxTicksLimit: 8,
+                font: { family: 'JetBrains Mono', size: 11 },
+              },
+              grid: { color: 'rgba(30, 41, 59, 0.5)' },
             },
             y: {
-              max: 0,
               ticks: {
                 color: '#94a3b8',
-                font: { size: 10 },
-                callback: v => v + '%'
+                font: { family: 'JetBrains Mono', size: 11 },
+                callback: (v) => v + '%',
               },
-              grid: { color: 'rgba(30, 41, 59, 0.5)' }
-            }
-          }
-        }
+              grid: { color: 'rgba(30, 41, 59, 0.5)' },
+            },
+          },
+        },
       });
     }
 
-    function renderStressCell(scenario) {
-      if (!scenario) return '-';
-      return scenario.lossIdrFormatted || formatIDR(scenario.lossIdr);
-    }
-
-    function renderScorecard(data) {
-      const tbody = document.getElementById('scorecard-body');
-      document.getElementById('generated-at').textContent = `Updated: ${data.generatedAt || '-'}`;
-
-      tbody.innerHTML = Object.values(data.stocks).map(s => {
-        const change = Number(s.dailyChangePct ?? 0);
-        const sign = change >= 0 ? '+' : '';
-        const changeColor = change >= 0 ? 'text-emerald-400' : 'text-rose-400';
-        const isSelected = activeTicker === s.ticker;
-        const rowHighlight = isSelected ? 'bg-slate-800/40' : 'hover:bg-slate-800/50';
-        const stress = s.stressScenarios || {};
+    function renderRiskTable() {
+      const tbody = document.getElementById('risk-table-body');
+      tbody.innerHTML = TICKER_ORDER.map((ticker) => {
+        const s = appData.stocks[ticker];
+        if (!s) return '';
+        const sc = s.stressScenarios || {};
+        const statusBadge = s.pass
+          ? `<span class="status-pass">PASS (${s.lrPof.toFixed(2)})</span>`
+          : `<span class="status-fail">FAIL (${s.lrPof.toFixed(2)})</span>`;
 
         return `
-          <tr onclick="setActiveTicker('${s.ticker}')" class="${rowHighlight} cursor-pointer transition">
-            <td class="py-3 px-3.5 font-bold text-white">
-              <div>${s.ticker}</div>
-              <div class="text-[11px] font-normal text-slate-400">${s.name}</div>
+          <tr>
+            <td>
+              <div class="asset-cell">
+                <span class="asset-ticker">
+                  <span class="ticker-dot" style="background:${s.color}"></span>
+                  ${s.ticker}
+                </span>
+                <span class="asset-name">${s.name}</span>
+              </div>
             </td>
-            <td class="py-3 px-3 font-mono whitespace-nowrap">
-              <div class="font-bold text-slate-100">${s.lastCloseFormatted || '-'}</div>
-              <div class="text-[11px] ${changeColor}">${sign}${change.toFixed(2)}%</div>
-            </td>
-            <td class="py-3 px-3 text-right font-mono text-rose-400 whitespace-nowrap">${s.varPct}%</td>
-            <td class="py-3 px-3 text-right font-mono text-amber-400 whitespace-nowrap">${s.esPct}%</td>
-            <td class="py-3 px-3 text-right font-mono text-purple-400 whitespace-nowrap">${s.worstPct}%</td>
-            <td class="py-3 px-3 text-right font-mono font-semibold text-amber-300 whitespace-nowrap">${renderStressCell(stress.shock_5)}</td>
-            <td class="py-3 px-3 text-right font-mono font-semibold text-orange-400 whitespace-nowrap">${renderStressCell(stress.shock_10)}</td>
-            <td class="py-3 px-3 text-right font-mono font-semibold text-rose-400 whitespace-nowrap">${renderStressCell(stress.shock_15)}</td>
-            <td class="py-3 px-3.5 text-right font-mono font-semibold text-red-500 whitespace-nowrap">${renderStressCell(stress.shock_20)}</td>
+            <td>${s.lastCloseFormatted}</td>
+            <td class="loss-text">${formatIdr(s.varIdr)} (${s.varPct.toFixed(2)}%)</td>
+            <td class="loss-text">${formatIdr(s.esIdr)} (${s.esPct.toFixed(2)}%)</td>
+            <td>${statusBadge}</td>
+            <td class="loss-text">${sc.shock_5?.lossIdrFormatted || '-'}</td>
+            <td class="loss-text">${sc.shock_10?.lossIdrFormatted || '-'}</td>
+            <td class="loss-text">${sc.shock_15?.lossIdrFormatted || '-'}</td>
+            <td class="loss-text">${sc.shock_20?.lossIdrFormatted || '-'}</td>
           </tr>
         `;
       }).join('');
     }
 
-    function renderDashboard() {
-      if (!globalData) return;
-      renderDailyCloseCards(globalData);
-      renderKPIs(globalData);
-      renderChart(globalData);
-      renderScorecard(globalData);
+    function selectTicker(ticker) {
+      selectedTicker = ticker;
+      renderCloseStrip();
+      renderTickerTabs();
+      applyRangeToDates(appData.stocks[selectedTicker].backtestSeries);
+      renderChart();
     }
 
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => setActiveTicker(btn.dataset.ticker));
-    });
-
-    document.querySelectorAll('.range-btn').forEach(btn => {
-      btn.addEventListener('click', () => setChartRangeMode(btn.dataset.range));
-    });
-
-    function handleCustomDateChange(changedId) {
-      const startInput = document.getElementById('chart-start-date');
-      const endInput = document.getElementById('chart-end-date');
-      const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
-
-      if (startInput.value && !isoDateRegex.test(startInput.value)) return;
-      if (endInput.value && !isoDateRegex.test(endInput.value)) return;
-
-      if (startInput.value && endInput.value && startInput.value > endInput.value) {
-        if (changedId === 'chart-start-date') {
-          endInput.value = startInput.value;
-        } else {
-          startInput.value = endInput.value;
-        }
-      }
-
-      chartRangeMode = 'CUSTOM';
-      updateRangeControlsUI();
-      if (globalData) renderChart(globalData);
-    }
-
-    ['chart-start-date', 'chart-end-date'].forEach(id => {
-      const el = document.getElementById(id);
-      el.addEventListener('input', () => handleCustomDateChange(id));
-      el.addEventListener('change', () => handleCustomDateChange(id));
-    });
-
-    fetch('data.json?t=' + Date.now())
-      .then(res => {
-        if (!res.ok) throw new Error('data.json file not found.');
-        return res.json();
-      })
-      .then(data => {
-        globalData = data;
-        if (!data.stocks[activeTicker]) {
-          activeTicker = Object.keys(data.stocks)[0];
-        }
-        if (!Object.values(data.stocks)[0]?.lastCloseFormatted) {
-          const banner = document.getElementById('error-banner');
-          banner.classList.remove('hidden');
-          banner.textContent = 'Note: data.json is using an older schema. Re-run "generate_data.py" to populate Daily Close Prices & Dates.';
-        }
-        updateRangeControlsUI();
-        setActiveTicker(activeTicker);
-      })
-      .catch(err => {
-        const banner = document.getElementById('error-banner');
-        banner.classList.remove('hidden');
-        banner.textContent = 'Failed to load data.json: ' + err.message + ' Ensure "generate_data.py" has been executed and the page is served via a web server.';
+    document.querySelectorAll('.range-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.range-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedRange = btn.dataset.range;
+        applyRangeToDates(appData.stocks[selectedTicker].backtestSeries);
+        renderChart();
       });
+    });
+
+    document.getElementById('date-from').addEventListener('change', () => {
+      document.querySelectorAll('.range-btn').forEach((b) => b.classList.remove('active'));
+      renderChart();
+    });
+
+    document.getElementById('date-to').addEventListener('change', () => {
+      document.querySelectorAll('.range-btn').forEach((b) => b.classList.remove('active'));
+      renderChart();
+    });
+
+    async function initDashboard() {
+      try {
+        const res = await fetch(`data.json?t=${Date.now()}`);
+        appData = await res.json();
+
+        document.getElementById('table-updated').textContent = `Updated: ${appData.generatedAt}`;
+        document.getElementById('footer-sync-info').textContent = `Last Sync: ${appData.generatedAt}`;
+
+        renderCloseStrip();
+        renderTickerTabs();
+        renderRiskTable();
+        applyRangeToDates(appData.stocks[selectedTicker].backtestSeries);
+        renderChart();
+      } catch (err) {
+        console.error('Gagal memuat data.json:', err);
+        document.getElementById('strip-close-date').textContent = 'Gagal memuat data.json';
+      }
+    }
+
+    initDashboard();
   </script>
 </body>
 </html>
