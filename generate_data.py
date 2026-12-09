@@ -45,21 +45,31 @@ def fetch_clean_close(symbol: str) -> pd.Series:
     if hist.empty or "Close" not in hist.columns:
         raise RuntimeError(f"Data historis kosong untuk {symbol}")
 
-    close = hist["Close"].copy()
-    close.index = pd.to_datetime(close.index).strftime("%Y-%m-%d")
+    close = hist["Close"].dropna().copy()
+    hist_idx = pd.to_datetime(close.index)
+    if hist_idx.tz is not None:
+        hist_idx = hist_idx.tz_convert("Asia/Jakarta")
+    close.index = hist_idx.strftime("%Y-%m-%d")
     close = close[~close.index.duplicated(keep="last")].sort_index()
 
-    # Fallback otomatis jika baris tanggal terakhir bernilai NaN saat feed EOD reset
-    if pd.isna(close.iloc[-1]):
-        try:
-            fast = tk.fast_info
-            last_price = fast.get("lastPrice")
-            if last_price is not None and not np.isnan(last_price) and float(last_price) > 0:
-                close.iloc[-1] = float(last_price)
-        except Exception:
-            pass
+    # Sinkronisasi harga close hari ini dari data intraday 1m WIB (mengatasi delay tabel harian Yahoo Finance)
+    try:
+        intra = tk.history(period="5d", interval="1m", auto_adjust=False)
+        if not intra.empty and "Close" in intra.columns:
+            intra_close = intra["Close"].dropna()
+            if not intra_close.empty:
+                intra_idx = pd.to_datetime(intra_close.index)
+                if intra_idx.tz is not None:
+                    intra_idx = intra_idx.tz_convert("Asia/Jakarta")
+                intra_close.index = intra_idx.strftime("%Y-%m-%d")
+                latest_intra_date = str(intra_close.index[-1])
+                latest_intra_price = float(intra_close.iloc[-1])
+                if latest_intra_price > 0 and (close.empty or latest_intra_date >= str(close.index[-1])):
+                    close.loc[latest_intra_date] = latest_intra_price
+                    close = close.sort_index()
+    except Exception:
+        pass
 
-    close = close.dropna()
     return close
 
 
