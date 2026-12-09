@@ -39,6 +39,10 @@ def kupiec_pof_test(violations: int, total_days: int, p: float = 0.01):
 
 
 def fetch_clean_close(symbol: str) -> pd.Series:
+    wib = timezone(timedelta(hours=7))
+    now_wib = datetime.now(wib)
+    today_str = now_wib.strftime("%Y-%m-%d")
+
     tk = yf.Ticker(symbol)
     hist = tk.history(start=START_DATE, auto_adjust=False)
 
@@ -52,23 +56,57 @@ def fetch_clean_close(symbol: str) -> pd.Series:
     close.index = hist_idx.strftime("%Y-%m-%d")
     close = close[~close.index.duplicated(keep="last")].sort_index()
 
-    # Sinkronisasi harga close hari ini dari data intraday 1m WIB (mengatasi delay tabel harian Yahoo Finance)
-    try:
-        intra = tk.history(period="5d", interval="1m", auto_adjust=False)
-        if not intra.empty and "Close" in intra.columns:
-            intra_close = intra["Close"].dropna()
-            if not intra_close.empty:
-                intra_idx = pd.to_datetime(intra_close.index)
-                if intra_idx.tz is not None:
-                    intra_idx = intra_idx.tz_convert("Asia/Jakarta")
-                intra_close.index = intra_idx.strftime("%Y-%m-%d")
-                latest_intra_date = str(intra_close.index[-1])
-                latest_intra_price = float(intra_close.iloc[-1])
-                if latest_intra_price > 0 and (close.empty or latest_intra_date >= str(close.index[-1])):
-                    close.loc[latest_intra_date] = latest_intra_price
-                    close = close.sort_index()
-    except Exception:
-        pass
+    # 1. Cek data intraday 5m (lebih stabil dibanding 1m untuk saham BEI/.JK)
+    if str(close.index[-1]) < today_str:
+        try:
+            intra = tk.history(period="5d", interval="5m", auto_adjust=False)
+            if not intra.empty and "Close" in intra.columns:
+                intra_close = intra["Close"].dropna()
+                if not intra_close.empty:
+                    intra_idx = pd.to_datetime(intra_close.index)
+                    if intra_idx.tz is not None:
+                        intra_idx = intra_idx.tz_convert("Asia/Jakarta")
+                    intra_close.index = intra_idx.strftime("%Y-%m-%d")
+                    latest_intra_date = str(intra_close.index[-1])
+                    latest_intra_price = float(intra_close.iloc[-1])
+                    if latest_intra_price > 0 and latest_intra_date >= str(close.index[-1]):
+                        close.loc[latest_intra_date] = latest_intra_price
+                        close = close.sort_index()
+        except Exception:
+            pass
+
+    # 2. Fallback resmi ke quote meta (regularMarketTime + regularMarketPrice / fast_info)
+    if str(close.index[-1]) < today_str:
+        latest_price = None
+        market_date = None
+
+        try:
+            info = tk.info or {}
+            reg_price = info.get("regularMarketPrice") or info.get("currentPrice")
+            reg_time = info.get("regularMarketTime")
+            if reg_price is not None and float(reg_price) > 0:
+                latest_price = float(reg_price)
+            if reg_time is not None:
+                market_date = datetime.fromtimestamp(int(reg_time), tz=wib).strftime("%Y-%m-%d")
+        except Exception:
+            pass
+
+        if latest_price is None:
+            try:
+                fast = tk.fast_info
+                lp = fast.get("lastPrice") if hasattr(fast, "get") else getattr(fast, "last_price", None)
+                if lp is not None and not np.isnan(lp) and float(lp) > 0:
+                    latest_price = float(lp)
+            except Exception:
+                pass
+
+        if latest_price is not None and latest_price > 0:
+            if market_date and market_date >= str(close.index[-1]):
+                close.loc[market_date] = latest_price
+                close = close.sort_index()
+            elif now_wib.weekday() < 5 and now_wib.hour >= 16:
+                close.loc[today_str] = latest_price
+                close = close.sort_index()
 
     return close
 
