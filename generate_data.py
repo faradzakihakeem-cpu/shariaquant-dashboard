@@ -1,22 +1,114 @@
-
 import json
+import re
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone, timedelta
 import numpy as np
 import pandas as pd
-import yfinance as yf
+
+try:
+    from curl_cffi import requests as cffi_requests
+    HAS_CFFI = True
+except ImportError:
+    HAS_CFFI = False
 
 INITIAL_CAPITAL = 100_000_000  # Rp100 Juta
 START_DATE = "2021-01-01"
 WINDOW = 250
 ALPHA = 0.01  # 99% Confidence Level
+WIB = timezone(timedelta(hours=7))
 
 STOCKS = [
-    {"ticker": "PNBS", "symbol": "PNBS.JK", "name": "Bank Panin Dubai Syariah Tbk", "color": "#10B981"},
-    {"ticker": "BTPS", "symbol": "BTPS.JK", "name": "Bank BTPN Syariah Tbk", "color": "#38BDF8"},
-    {"ticker": "BRIS", "symbol": "BRIS.JK", "name": "Bank Syariah Indonesia Tbk", "color": "#F59E0B"},
-    {"ticker": "BANK", "symbol": "BANK.JK", "name": "Bank Aladin Syariah Tbk", "color": "#A855F7"},
+    {
+        "ticker": "PNBS",
+        "symbol": "PNBS.JK",
+        "inv_slug": "/equities/bank-panin-syariah-tbk",
+        "name": "Bank Panin Dubai Syariah Tbk",
+        "color": "#10B981",
+    },
+    {
+        "ticker": "BTPS",
+        "symbol": "BTPS.JK",
+        "inv_slug": "/equities/bank-tabungan-pensiunan-nasional",
+        "name": "Bank BTPN Syariah Tbk",
+        "color": "#38BDF8",
+    },
+    {
+        "ticker": "BRIS",
+        "symbol": "BRIS.JK",
+        "inv_slug": "/equities/bank-brisyariah-tbk",
+        "name": "Bank Syariah Indonesia Tbk",
+        "color": "#F59E0B",
+    },
+    {
+        "ticker": "BANK",
+        "symbol": "BANK.JK",
+        "inv_slug": "/equities/bank-net-indonesia-syariah",
+        "name": "Bank Aladin Syariah Tbk",
+        "color": "#A855F7",
+    },
 ]
+
+BASE_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9,id;q=0.8",
+    "Referer": "https://www.investing.com/",
+    "Origin": "https://www.investing.com",
+    "domain-id": "www",
+}
+
+
+def http_get_text(url: str, extra_headers: dict | None = None, timeout: int = 15) -> str:
+    headers = dict(BASE_HEADERS)
+    if extra_headers:
+        headers.update(extra_headers)
+
+    if HAS_CFFI:
+        resp = cffi_requests.get(url, headers=headers, impersonate="chrome", timeout=timeout)
+        resp.raise_for_status()
+        return resp.text
+
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="ignore")
+
+
+def http_post_form_text(url: str, form_data: dict, extra_headers: dict | None = None, timeout: int = 15) -> str:
+    headers = dict(BASE_HEADERS)
+    headers["Content-Type"] = "application/x-www-form-urlencoded"
+    headers["X-Requested-With"] = "XMLHttpRequest"
+    if extra_headers:
+        headers.update(extra_headers)
+
+    if HAS_CFFI:
+        resp = cffi_requests.post(url, data=form_data, headers=headers, impersonate="chrome", timeout=timeout)
+        resp.raise_for_status()
+        return resp.text
+
+    encoded = urllib.parse.urlencode(form_data).encode("utf-8")
+    req = urllib.request.Request(url, data=encoded, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="ignore")
+
+
+def parse_price(raw_val) -> float | None:
+    if raw_val is None:
+        return None
+    if isinstance(raw_val, (int, float)):
+        val = float(raw_val)
+        return val if val > 0 and not np.isnan(val) else None
+    cleaned = str(raw_val).strip().replace(",", "")
+    if not cleaned:
+        return None
+    try:
+        val = float(cleaned)
+        return val if val > 0 and not np.isnan(val) else None
+    except ValueError:
+        return None
 
 
 def format_idr(amount: float) -> str:
@@ -40,95 +132,214 @@ def kupiec_pof_test(violations: int, total_days: int, p: float = 0.01):
     return round(float(lr), 3), round(p_hat * 100.0, 2), bool(lr < 3.841)
 
 
-def fetch_yahoo_chart_meta(symbol: str, wib: timezone):
-    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+def resolve_investing_instrument(meta: dict) -> tuple[int | None, float | None, str | None]:
+    """Mencari pair_id resmi Investing.com serta harga/tanggal terakhir dari halaman emiten."""
+    ticker = meta["ticker"].upper()
+    slug = meta.get("inv_slug", "")
+    pair_id = None
+    latest_price = None
+    latest_date = None
+
+    # 1. Investing.com Search API v2
+    try:
+        url = f"https://api.investing.com/api/search/v2/search?q={ticker}"
+        data = json.loads(http_get_text(url))
+        for item in data.get("quotes", []):
+            sym = str(item.get("symbol", "")).upper()
+            exch = str(item.get("exchange", "")).lower()
+            country = str(item.get("country", "")).lower()
+            flag = str(item.get("flag", "")).upper()
+            if sym == ticker and ("jakarta" in exch or "idx" in exch or "indonesia" in country or flag == "ID"):
+                pid = item.get("id") or item.get("pairId")
+                if pid:
+                    pair_id = int(pid)
+                    break
+    except Exception:
+        pass
+
+    # 2. Investing.com SearchTopBar endpoint
+    if pair_id is None:
         try:
-            url = f"https://{host}/v8/finance/chart/{symbol}?interval=1d&range=5d"
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-            result = payload.get("chart", {}).get("result", [])
-            if not result:
-                continue
-            meta = result[0].get("meta", {})
-            reg_price = meta.get("regularMarketPrice")
-            reg_time = meta.get("regularMarketTime")
-            market_date = None
-            if reg_time is not None:
-                market_date = datetime.fromtimestamp(int(reg_time), tz=wib).strftime("%Y-%m-%d")
-            if reg_price is not None and float(reg_price) > 0:
-                return float(reg_price), market_date
-        except Exception:
-            continue
-    return None, None
-
-
-def fetch_clean_close(symbol: str) -> pd.Series:
-    wib = timezone(timedelta(hours=7))
-    now_wib = datetime.now(wib)
-    today_str = now_wib.strftime("%Y-%m-%d")
-
-    tk = yf.Ticker(symbol)
-    hist = tk.history(start=START_DATE, auto_adjust=False)
-
-    if hist.empty or "Close" not in hist.columns:
-        raise RuntimeError(f"Data historis kosong untuk {symbol}")
-
-    close = hist["Close"].dropna().copy()
-    hist_idx = pd.to_datetime(close.index)
-    if hist_idx.tz is not None:
-        hist_idx = hist_idx.tz_convert("Asia/Jakarta")
-    close.index = hist_idx.strftime("%Y-%m-%d")
-    close = close[~close.index.duplicated(keep="last")].sort_index()
-
-    # 1. Cek data intraday 15m WIB jika tanggal hari ini belum masuk ke tabel harian
-    if str(close.index[-1]) < today_str:
-        try:
-            intra = tk.history(period="5d", interval="15m", prepost=True, auto_adjust=False)
-            if not intra.empty and "Close" in intra.columns:
-                intra_close = intra["Close"].dropna()
-                if not intra_close.empty:
-                    intra_idx = pd.to_datetime(intra_close.index)
-                    if intra_idx.tz is not None:
-                        intra_idx = intra_idx.tz_convert("Asia/Jakarta")
-                    intra_close.index = intra_idx.strftime("%Y-%m-%d")
-                    latest_intra_date = str(intra_close.index[-1])
-                    latest_intra_price = float(intra_close.iloc[-1])
-                    if latest_intra_price > 0 and latest_intra_date > str(close.index[-1]):
-                        close.loc[latest_intra_date] = latest_intra_price
-                        close = close.sort_index()
+            url = "https://www.investing.com/search/service/searchTopBar"
+            data = json.loads(http_post_form_text(url, {"search_text": ticker}))
+            for item in data.get("quotes", []):
+                sym = str(item.get("symbol", "")).upper()
+                exch = str(item.get("exchange", "")).lower()
+                if sym == ticker and ("jakarta" in exch or "idx" in exch):
+                    pid = item.get("pairId") or item.get("id")
+                    if pid:
+                        pair_id = int(pid)
+                        break
         except Exception:
             pass
 
-    # 2. Cek langsung ke Yahoo Chart API (query1 & query2) dan fast_info
-    if str(close.index[-1]) < today_str:
-        latest_price, market_date = fetch_yahoo_chart_meta(symbol, wib)
-
-        if latest_price is None:
+    # 3. Ekstrak pair_id & quote penutupan terbaru dari halaman Investing.com
+    if slug:
+        for domain in ("https://www.investing.com", "https://id.investing.com"):
             try:
-                fast = tk.fast_info
-                lp = fast.get("lastPrice") if hasattr(fast, "get") else getattr(fast, "last_price", None)
-                if lp is not None and not np.isnan(lp) and float(lp) > 0:
-                    latest_price = float(lp)
+                html = http_get_text(f"{domain}{slug}", extra_headers={"Accept": "text/html,*/*"})
+                m_next = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.S)
+                if m_next:
+                    nd = json.loads(m_next.group(1))
+                    nd_str = json.dumps(nd)
+
+                    if pair_id is None:
+                        m_pid = re.search(r'"(?:pairId|instrumentId|pair_id)"\s*:\s*"?(\d+)"?', nd_str)
+                        if m_pid:
+                            pair_id = int(m_pid.group(1))
+
+                    m_last = re.search(r'"(?:last|last_close|lastClose|close)"\s*:\s*"?([0-9.,]+)"?', nd_str)
+                    if m_last:
+                        p_val = parse_price(m_last.group(1))
+                        if p_val:
+                            latest_price = p_val
+
+                    m_time = re.search(r'"(?:last_timestamp|timestamp|lastUpdate)"\s*:\s*(\d{10})', nd_str)
+                    if m_time:
+                        latest_date = datetime.fromtimestamp(int(m_time.group(1)), tz=WIB).strftime("%Y-%m-%d")
+                if pair_id is not None:
+                    break
+            except Exception:
+                continue
+
+    return pair_id, latest_price, latest_date
+
+
+def fetch_investing_historical_api(pair_id: int, end_date_str: str) -> pd.Series:
+    url = (
+        f"https://api.investing.com/api/financialdata/historical/{pair_id}"
+        f"?start-date={START_DATE}&end-date={end_date_str}&time-frame=Daily&add-missing-rows=false"
+    )
+    payload = json.loads(http_get_text(url))
+    rows = payload.get("data", [])
+    records = {}
+
+    for r in rows:
+        dt_str = None
+        if r.get("rowDateTimestamp"):
+            dt_str = pd.to_datetime(r["rowDateTimestamp"]).strftime("%Y-%m-%d")
+        elif r.get("rowDate"):
+            dt_str = pd.to_datetime(r["rowDate"]).strftime("%Y-%m-%d")
+
+        price = parse_price(r.get("last_closeRaw")) or parse_price(r.get("last_close"))
+        if dt_str and price is not None:
+            records[dt_str] = price
+
+    if not records:
+        return pd.Series(dtype=float)
+    return pd.Series(records).sort_index()
+
+
+def fetch_investing_tvc_chart(pair_id: int) -> pd.Series:
+    start_ts = int(datetime.strptime(START_DATE, "%Y-%m-%d").replace(tzinfo=WIB).timestamp())
+    end_ts = int(datetime.now(WIB).timestamp()) + 86400
+
+    for host in ("tvc4.investing.com", "tvc6.investing.com"):
+        try:
+            url = f"https://{host}/0/0/1/1/8/history?symbol={pair_id}&resolution=D&from={start_ts}&to={end_ts}"
+            payload = json.loads(http_get_text(url))
+            if payload.get("s") != "ok":
+                continue
+            timestamps = payload.get("t", [])
+            closes = payload.get("c", [])
+            records = {}
+            for ts, c_val in zip(timestamps, closes):
+                price = parse_price(c_val)
+                if price is not None:
+                    dt_str = datetime.fromtimestamp(int(ts), tz=WIB).strftime("%Y-%m-%d")
+                    records[dt_str] = price
+            if records:
+                return pd.Series(records).sort_index()
+        except Exception:
+            continue
+
+    return pd.Series(dtype=float)
+
+
+def fetch_investing_intraday_latest(pair_id: int) -> tuple[str | None, float | None]:
+    url = f"https://api.investing.com/api/financialdata/{pair_id}/historical/chart/?interval=PT15M&pointscount=60"
+    payload = json.loads(http_get_text(url))
+    points = payload.get("data", [])
+    if not points:
+        return None, None
+    last_pt = points[-1]
+    if isinstance(last_pt, list) and len(last_pt) >= 5:
+        ts_ms = int(last_pt[0])
+        ts_sec = ts_ms // 1000 if ts_ms > 10_000_000_000 else ts_ms
+        dt_str = datetime.fromtimestamp(ts_sec, tz=WIB).strftime("%Y-%m-%d")
+        price = parse_price(last_pt[4])
+        return dt_str, price
+    return None, None
+
+
+def fetch_clean_close(meta: dict) -> tuple[pd.Series, str]:
+    now_wib = datetime.now(WIB)
+    today_str = now_wib.strftime("%Y-%m-%d")
+    close = pd.Series(dtype=float)
+    data_source = "Investing.com"
+
+    pair_id, page_price, page_date = resolve_investing_instrument(meta)
+
+    if pair_id is not None:
+        # 1. Tarik data historis harian dari Investing.com Historical API
+        try:
+            close = fetch_investing_historical_api(pair_id, today_str)
+        except Exception:
+            pass
+
+        # 2. Alternatif dari Investing.com Chart UDF (tvc4/tvc6)
+        if len(close) <= WINDOW:
+            try:
+                tvc_series = fetch_investing_tvc_chart(pair_id)
+                if len(tvc_series) > len(close):
+                    close = tvc_series
             except Exception:
                 pass
 
-        if latest_price is not None and latest_price > 0:
-            prev_val = float(close.iloc[-1])
-            if market_date and market_date > str(close.index[-1]):
-                close.loc[market_date] = latest_price
-                close = close.sort_index()
-            elif now_wib.weekday() < 5 and now_wib.hour >= 16 and abs(latest_price - prev_val) > 1e-6:
-                close.loc[today_str] = latest_price
-                close = close.sort_index()
+        # 3. Sinkronisasi harga penutupan sesi terakhir hari ini dari intraday Investing.com
+        if not close.empty and str(close.index[-1]) < today_str:
+            try:
+                intra_date, intra_price = fetch_investing_intraday_latest(pair_id)
+                if intra_date and intra_price and intra_date >= str(close.index[-1]):
+                    close.loc[intra_date] = intra_price
+                    close = close.sort_index()
+            except Exception:
+                pass
 
-    return close
+        # 4. Sinkronisasi dari quote halaman Investing.com jika lebih baru
+        if not close.empty and page_price is not None:
+            if page_date and page_date >= str(close.index[-1]):
+                close.loc[page_date] = page_price
+                close = close.sort_index()
+            elif str(close.index[-1]) < today_str and now_wib.weekday() < 5 and now_wib.hour >= 16:
+                if abs(page_price - float(close.iloc[-1])) > 1e-6:
+                    close.loc[today_str] = page_price
+                    close = close.sort_index()
+
+    # Fallback darurat ke Yahoo Finance hanya jika endpoint Investing.com terblokir jaringan
+    if len(close) <= WINDOW:
+        import yfinance as yf
+
+        tk = yf.Ticker(meta["symbol"])
+        hist = tk.history(start=START_DATE, auto_adjust=False)
+        if hist.empty or "Close" not in hist.columns:
+            raise RuntimeError(f"Data historis kosong untuk {meta['ticker']}")
+        close = hist["Close"].dropna().copy()
+        hist_idx = pd.to_datetime(close.index)
+        if hist_idx.tz is not None:
+            hist_idx = hist_idx.tz_convert("Asia/Jakarta")
+        close.index = hist_idx.strftime("%Y-%m-%d")
+        close = close[~close.index.duplicated(keep="last")].sort_index()
+        data_source = "Yahoo Finance (Fallback)"
+
+    close = close[close.index >= START_DATE]
+    close = close[~close.index.duplicated(keep="last")].sort_index()
+    return close, data_source
 
 
 def build_stock_metrics(meta: dict) -> dict:
     ticker = meta["ticker"]
-    symbol = meta["symbol"]
-    close = fetch_clean_close(symbol)
+    close, data_source = fetch_clean_close(meta)
 
     last_date = str(close.index[-1])
     last_close = float(close.iloc[-1])
@@ -182,12 +393,13 @@ def build_stock_metrics(meta: dict) -> dict:
     es_idr = -round(v0 * es_99)
     worst_idr = -round(v0 * worst_loss)
 
-    print(f"  -> {ticker}: Close = {format_idr(last_close)} pada {last_date} ({daily_change_pct:+.2f}%)")
+    print(f"  -> [{data_source}] {ticker}: Close = {format_idr(last_close)} pada {last_date} ({daily_change_pct:+.2f}%)")
 
     return {
         "ticker": ticker,
         "name": meta["name"],
         "color": meta["color"],
+        "dataSource": data_source,
         "lastDate": last_date,
         "lastClose": last_close,
         "lastCloseFormatted": format_idr(last_close),
@@ -213,18 +425,31 @@ def build_stock_metrics(meta: dict) -> dict:
 
 
 def main():
-    wib = timezone(timedelta(hours=7))
-    now_wib = datetime.now(wib).strftime("%Y-%m-%d %H:%M WIB")
+    now_wib = datetime.now(WIB).strftime("%Y-%m-%d %H:%M WIB")
 
     stocks_data = {}
     latest_dates = []
 
     for meta in STOCKS:
-        print(f"Memproses {meta['ticker']} ({meta['symbol']})...")
+        print(f"Memproses {meta['ticker']} dari Investing.com...")
         stock_entry = build_stock_metrics(meta)
         stocks_data[meta["ticker"]] = stock_entry
         latest_dates.append(stock_entry["lastDate"])
 
     output = {
         "generatedAt": now_wib,
+        "source": "Investing.com (IDX)",
         "allSummary": {
+            "latestDate": max(latest_dates) if latest_dates else "-",
+        },
+        "stocks": stocks_data,
+    }
+
+    with open("data.json", "w", encoding="utf-8") as f:
+        json.dump(output, f, indent=2)
+
+    print(f"Selesai! data.json berhasil diperbarui (Close terbaru: {output['allSummary']['latestDate']}).")
+
+
+if __name__ == "__main__":
+    main()
