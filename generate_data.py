@@ -4,10 +4,11 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-INITIAL_CAPITAL = 100_000_000  # Rp100 Juta
-START_DATE = "2021-01-01"
-WINDOW = 250
-ALPHA = 0.01  # 99% Confidence Level
+INITIAL_CAPITAL = 100_000_000  # Modal Awal Rp100.000.000
+START_DATE = "2021-04-06"      # Awal periode: 6 April 2021
+END_DATE = "2026-09-30"        # Akhir periode: 30 September 2026
+WINDOW = 250                   # Rolling window 250 hari bursa
+ALPHA = 0.01                   # 99% Confidence Level
 WIB = timezone(timedelta(hours=7))
 
 STOCKS = [
@@ -41,7 +42,8 @@ def kupiec_pof_test(violations: int, total_days: int, p: float = 0.01):
 
 def fetch_yahoo_close(symbol: str) -> pd.Series:
     tk = yf.Ticker(symbol)
-    hist = tk.history(start=START_DATE, auto_adjust=False)
+    # end bersifat eksklusif di yfinance, gunakan 2026-10-01 agar 2026-09-30 ikut terambil penuh
+    hist = tk.history(start=START_DATE, end="2026-10-01", auto_adjust=False)
 
     if hist.empty or "Close" not in hist.columns:
         raise RuntimeError(f"Data historis Yahoo Finance kosong untuk {symbol}")
@@ -52,6 +54,11 @@ def fetch_yahoo_close(symbol: str) -> pd.Series:
         hist_idx = hist_idx.tz_convert("Asia/Jakarta")
     close.index = hist_idx.strftime("%Y-%m-%d")
     close = close[~close.index.duplicated(keep="last")].sort_index()
+
+    # Kunci ketat rentang tanggal 2021-04-06 s.d. 2026-09-30
+    close = close[(close.index >= START_DATE) & (close.index <= END_DATE)]
+    if close.empty:
+        raise RuntimeError(f"Tidak ada data penutupan pada rentang {START_DATE} s.d. {END_DATE} untuk {symbol}")
     return close
 
 
@@ -60,15 +67,18 @@ def build_stock_metrics(meta: dict) -> dict:
     symbol = meta["symbol"]
     close = fetch_yahoo_close(symbol)
 
+    first_date = str(close.index[0])
     last_date = str(close.index[-1])
     last_close = float(close.iloc[-1])
     prev_close = float(close.iloc[-2]) if len(close) >= 2 else last_close
     daily_change_pct = ((last_close - prev_close) / prev_close * 100.0) if prev_close > 0 else 0.0
 
-    # Posisi portofolio efektif berdasarkan lot (1 lot = 100 lembar)
-    num_lots = int(INITIAL_CAPITAL // (last_close * 100))
-    v0 = float(num_lots * last_close * 100)
+    # Rumus Market Value (V0) dihitung dari Modal Awal dengan pembulatan lot (1 lot = 100 lembar)
+    price_per_lot = last_close * 100.0
+    num_lots = int(INITIAL_CAPITAL // price_per_lot)
+    market_value_v0 = float(num_lots * price_per_lot)
 
+    # Return harian & Rolling Backtest VaR 99% (window 250 hari bursa)
     returns = close.pct_change().dropna()
     backtest_series = []
 
@@ -86,6 +96,7 @@ def build_stock_metrics(meta: dict) -> dict:
             "violation": is_violation,
         })
 
+    # Perhitungan tail-risk pada 250 hari bursa terakhir menjelang 30 September 2026
     recent_returns = returns.tail(WINDOW)
     var_99 = abs(float(np.quantile(recent_returns, ALPHA)))
     tail_losses = recent_returns[recent_returns <= -var_99]
@@ -97,35 +108,44 @@ def build_stock_metrics(meta: dict) -> dict:
     test_days = len(backtest_series)
     lr_pof, p_hat, passed = kupiec_pof_test(violations_count, test_days, ALPHA)
 
-    # Pure direct market drop scenarios (-5%, -10%, -15%, -20%) dari posisi efektif V0
+    # Skenario Market Crash Stress Testing (-5%, -10%, -15%, -20%) berbasis Market Value (V0)
     stress_scenarios = {}
     for shock in [5, 10, 15, 20]:
         shock_pct = -float(shock)
-        loss_idr = -round(v0 * (shock / 100.0))
+        loss_idr = -round(market_value_v0 * (shock / 100.0))
         stress_scenarios[f"shock_{shock}"] = {
             "shockPct": shock_pct,
             "lossIdr": int(loss_idr),
             "lossIdrFormatted": format_idr(loss_idr),
         }
 
-    var_idr = -round(v0 * var_99)
-    es_idr = -round(v0 * es_99)
-    worst_idr = -round(v0 * worst_loss)
+    # Nilai Rupiah VaR, ES, dan Max Historical Loss berbasis Market Value (V0)
+    var_idr = -round(market_value_v0 * var_99)
+    es_idr = -round(market_value_v0 * es_99)
+    worst_idr = -round(market_value_v0 * worst_loss)
 
-    print(f"  -> [Yahoo Finance] {ticker}: Close = {format_idr(last_close)} pada {last_date} ({daily_change_pct:+.2f}%)")
+    print(
+        f"  -> {ticker} ({first_date} s.d. {last_date}): "
+        f"Close = {format_idr(last_close)} | Lot = {num_lots:,} | "
+        f"Market Value (V0) = {format_idr(market_value_v0)} | "
+        f"VaR 99% = {var_99*100:.2f}% ({format_idr(var_idr)})"
+    )
 
     return {
         "ticker": ticker,
         "name": meta["name"],
         "color": meta["color"],
         "dataSource": "Yahoo Finance (IDX)",
+        "periodStart": first_date,
+        "periodEnd": last_date,
         "lastDate": last_date,
         "lastClose": last_close,
         "lastCloseFormatted": format_idr(last_close),
         "dailyChangePct": round(daily_change_pct, 2),
+        "initialCapital": INITIAL_CAPITAL,
         "numLots": num_lots,
-        "v0": int(v0),
-        "v0Formatted": format_idr(v0),
+        "v0": int(market_value_v0),
+        "v0Formatted": format_idr(market_value_v0),
         "varPct": round(var_99 * 100.0, 2),
         "varIdr": int(var_idr),
         "esPct": round(es_99 * 100.0, 2),
@@ -148,8 +168,8 @@ def main():
     stocks_data = {}
     latest_dates = []
 
+    print(f"Menghitung ShariaQuant IDX periode {START_DATE} s.d. {END_DATE} (Modal {format_idr(INITIAL_CAPITAL)})...")
     for meta in STOCKS:
-        print(f"Memproses {meta['ticker']} ({meta['symbol']}) dari Yahoo Finance...")
         stock_entry = build_stock_metrics(meta)
         stocks_data[meta["ticker"]] = stock_entry
         latest_dates.append(stock_entry["lastDate"])
@@ -157,6 +177,7 @@ def main():
     output = {
         "generatedAt": now_wib_str,
         "source": "Yahoo Finance (IDX)",
+        "period": {"start": START_DATE, "end": END_DATE},
         "allSummary": {
             "latestDate": max(latest_dates) if latest_dates else "-",
         },
@@ -166,8 +187,9 @@ def main():
     with open("data.json", "w", encoding="utf-8") as f:
         json.dump(output, f, indent=2)
 
-    print(f"Selesai! data.json berhasil diperbarui dari Yahoo Finance (Close terbaru: {output['allSummary']['latestDate']}).")
+    print(f"Selesai! data.json diperbarui untuk periode {START_DATE} s.d. {output['allSummary']['latestDate']}.")
 
 
 if __name__ == "__main__":
     main()
+    
