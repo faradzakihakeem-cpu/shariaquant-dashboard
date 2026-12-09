@@ -1,4 +1,6 @@
+
 import json
+import urllib.request
 from datetime import datetime, timezone, timedelta
 import numpy as np
 import pandas as pd
@@ -38,6 +40,29 @@ def kupiec_pof_test(violations: int, total_days: int, p: float = 0.01):
     return round(float(lr), 3), round(p_hat * 100.0, 2), bool(lr < 3.841)
 
 
+def fetch_yahoo_chart_meta(symbol: str, wib: timezone):
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        try:
+            url = f"https://{host}/v8/finance/chart/{symbol}?interval=1d&range=5d"
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            result = payload.get("chart", {}).get("result", [])
+            if not result:
+                continue
+            meta = result[0].get("meta", {})
+            reg_price = meta.get("regularMarketPrice")
+            reg_time = meta.get("regularMarketTime")
+            market_date = None
+            if reg_time is not None:
+                market_date = datetime.fromtimestamp(int(reg_time), tz=wib).strftime("%Y-%m-%d")
+            if reg_price is not None and float(reg_price) > 0:
+                return float(reg_price), market_date
+        except Exception:
+            continue
+    return None, None
+
+
 def fetch_clean_close(symbol: str) -> pd.Series:
     wib = timezone(timedelta(hours=7))
     now_wib = datetime.now(wib)
@@ -56,10 +81,10 @@ def fetch_clean_close(symbol: str) -> pd.Series:
     close.index = hist_idx.strftime("%Y-%m-%d")
     close = close[~close.index.duplicated(keep="last")].sort_index()
 
-    # 1. Cek data intraday 5m (lebih stabil dibanding 1m untuk saham BEI/.JK)
+    # 1. Cek data intraday 15m WIB jika tanggal hari ini belum masuk ke tabel harian
     if str(close.index[-1]) < today_str:
         try:
-            intra = tk.history(period="5d", interval="5m", auto_adjust=False)
+            intra = tk.history(period="5d", interval="15m", prepost=True, auto_adjust=False)
             if not intra.empty and "Close" in intra.columns:
                 intra_close = intra["Close"].dropna()
                 if not intra_close.empty:
@@ -69,27 +94,15 @@ def fetch_clean_close(symbol: str) -> pd.Series:
                     intra_close.index = intra_idx.strftime("%Y-%m-%d")
                     latest_intra_date = str(intra_close.index[-1])
                     latest_intra_price = float(intra_close.iloc[-1])
-                    if latest_intra_price > 0 and latest_intra_date >= str(close.index[-1]):
+                    if latest_intra_price > 0 and latest_intra_date > str(close.index[-1]):
                         close.loc[latest_intra_date] = latest_intra_price
                         close = close.sort_index()
         except Exception:
             pass
 
-    # 2. Fallback resmi ke quote meta (regularMarketTime + regularMarketPrice / fast_info)
+    # 2. Cek langsung ke Yahoo Chart API (query1 & query2) dan fast_info
     if str(close.index[-1]) < today_str:
-        latest_price = None
-        market_date = None
-
-        try:
-            info = tk.info or {}
-            reg_price = info.get("regularMarketPrice") or info.get("currentPrice")
-            reg_time = info.get("regularMarketTime")
-            if reg_price is not None and float(reg_price) > 0:
-                latest_price = float(reg_price)
-            if reg_time is not None:
-                market_date = datetime.fromtimestamp(int(reg_time), tz=wib).strftime("%Y-%m-%d")
-        except Exception:
-            pass
+        latest_price, market_date = fetch_yahoo_chart_meta(symbol, wib)
 
         if latest_price is None:
             try:
@@ -101,10 +114,11 @@ def fetch_clean_close(symbol: str) -> pd.Series:
                 pass
 
         if latest_price is not None and latest_price > 0:
-            if market_date and market_date >= str(close.index[-1]):
+            prev_val = float(close.iloc[-1])
+            if market_date and market_date > str(close.index[-1]):
                 close.loc[market_date] = latest_price
                 close = close.sort_index()
-            elif now_wib.weekday() < 5 and now_wib.hour >= 16:
+            elif now_wib.weekday() < 5 and now_wib.hour >= 16 and abs(latest_price - prev_val) > 1e-6:
                 close.loc[today_str] = latest_price
                 close = close.sort_index()
 
@@ -168,6 +182,8 @@ def build_stock_metrics(meta: dict) -> dict:
     es_idr = -round(v0 * es_99)
     worst_idr = -round(v0 * worst_loss)
 
+    print(f"  -> {ticker}: Close = {format_idr(last_close)} pada {last_date} ({daily_change_pct:+.2f}%)")
+
     return {
         "ticker": ticker,
         "name": meta["name"],
@@ -212,16 +228,3 @@ def main():
     output = {
         "generatedAt": now_wib,
         "allSummary": {
-            "latestDate": max(latest_dates) if latest_dates else "-",
-        },
-        "stocks": stocks_data,
-    }
-
-    with open("data.json", "w", encoding="utf-8") as f:
-        json.dump(output, f, indent=2)
-
-    print(f"Selesai! data.json berhasil diperbarui (Close terbaru: {output['allSummary']['latestDate']}).")
-
-
-if __name__ == "__main__":
-    main()
