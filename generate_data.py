@@ -1,4 +1,5 @@
 import json
+import re
 import urllib.request
 from datetime import datetime, timezone, timedelta
 import numpy as np
@@ -41,90 +42,123 @@ def kupiec_pof_test(violations: int, total_days: int, p: float = 0.01):
 
 
 def fetch_tradingview_idx_quotes() -> dict:
-    """Mengambil harga close & tanggal bursa resmi terbaru dari TradingView IDX Scanner (bebas blokir IP server)."""
+    """Sumber 1: TradingView Indonesia Scanner API."""
     url = "https://scanner.tradingview.com/indonesia/scan"
-    tickers = [f"IDX:{s['ticker']}" for s in STOCKS]
     payload = {
         "symbols": {
-            "tickers": tickers,
+            "tickers": [f"IDX:{s['ticker']}" for s in STOCKS],
             "query": {"types": []},
         },
-        "columns": ["name", "close", "change", "time"],
+        "columns": ["name", "close", "change"],
     }
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         headers={
-            "User-Agent": "Mozilla/5.0",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
             "Content-Type": "application/json",
+            "Origin": "https://www.tradingview.com",
+            "Referer": "https://www.tradingview.com/",
         },
         method="POST",
     )
-
     quotes = {}
     with urllib.request.urlopen(req, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
-
     for row in data.get("data", []):
-        sym = str(row.get("s", ""))
-        ticker = sym.split(":")[-1].upper()
+        ticker = str(row.get("s", "")).split(":")[-1].upper()
         cols = row.get("d", [])
-        if len(cols) >= 2 and cols[1] is not None:
-            close_price = float(cols[1])
-            bar_date = None
-            if len(cols) >= 4 and cols[3] is not None:
-                ts = int(cols[3])
-                if ts > 10_000_000_000:
-                    ts //= 1000
-                bar_date = datetime.fromtimestamp(ts, tz=WIB).strftime("%Y-%m-%d")
-            if close_price > 0:
-                quotes[ticker] = {"price": close_price, "date": bar_date}
+        if len(cols) >= 2 and cols[1] is not None and float(cols[1]) > 0:
+            quotes[ticker] = {"price": float(cols[1]), "source": "TradingView IDX"}
+    return quotes
+
+
+def fetch_google_finance_quote(ticker: str) -> dict | None:
+    """Sumber 2: Google Finance IDX quote page."""
+    url = f"https://www.google.com/finance/quote/{ticker}:IDX"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+    )
+    with urllib.request.urlopen(req, timeout=12) as resp:
+        html = resp.read().decode("utf-8", errors="ignore")
+    m = re.search(r'data-last-price="([0-9.]+)"', html)
+    if m:
+        val = float(m.group(1))
+        if val > 0:
+            return {"price": val, "source": "Google Finance IDX"}
+    return None
+
+
+def fetch_yahoo_chart_quote(symbol: str) -> dict | None:
+    """Sumber 3: Yahoo Finance v8 Chart API."""
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        try:
+            url = f"https://{host}/v8/finance/chart/{symbol}?interval=1d&range=5d"
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            res = payload.get("chart", {}).get("result", [])
+            if not res:
+                continue
+            meta = res[0].get("meta", {})
+            reg_price = meta.get("regularMarketPrice")
+            reg_time = meta.get("regularMarketTime")
+            m_date = (
+                datetime.fromtimestamp(int(reg_time), tz=WIB).strftime("%Y-%m-%d")
+                if reg_time is not None
+                else None
+            )
+            if reg_price is not None and float(reg_price) > 0:
+                return {"price": float(reg_price), "date": m_date, "source": "Yahoo Chart API"}
+        except Exception:
+            continue
+    return None
+
+
+def collect_latest_quotes() -> dict:
+    quotes = {}
+    try:
+        quotes.update(fetch_tradingview_idx_quotes())
+    except Exception as e:
+        print(f"Info TradingView: {e}")
+
+    for meta in STOCKS:
+        t = meta["ticker"]
+        if t not in quotes:
+            try:
+                gf = fetch_google_finance_quote(t)
+                if gf:
+                    quotes[t] = gf
+            except Exception:
+                pass
+        if t not in quotes:
+            yh = fetch_yahoo_chart_quote(meta["symbol"])
+            if yh:
+                quotes[t] = yh
 
     return quotes
 
 
-def fetch_clean_close(symbol: str, ticker: str, tv_quotes: dict) -> tuple[pd.Series, str]:
-    now_wib = datetime.now(WIB)
-    today_str = now_wib.strftime("%Y-%m-%d")
-
-    tk = yf.Ticker(symbol)
-    hist = tk.history(start=START_DATE, auto_adjust=False)
-
-    if hist.empty or "Close" not in hist.columns:
-        raise RuntimeError(f"Data historis kosong untuk {symbol}")
-
-    close = hist["Close"].dropna().copy()
-    hist_idx = pd.to_datetime(close.index)
-    if hist_idx.tz is not None:
-        hist_idx = hist_idx.tz_convert("Asia/Jakarta")
-    close.index = hist_idx.strftime("%Y-%m-%d")
-    close = close[~close.index.duplicated(keep="last")].sort_index()
-    source_label = "Yahoo Finance"
-
-    # Suntikkan harga penutupan resmi hari ini dari TradingView IDX jika Yahoo Finance masih tertahan di hari kemarin
-    tv_info = tv_quotes.get(ticker)
-    if tv_info:
-        tv_price = tv_info["price"]
-        tv_date = tv_info["date"]
-        last_hist_date = str(close.index[-1])
-
-        if tv_date and tv_date >= last_hist_date:
-            close.loc[tv_date] = tv_price
-            close = close.sort_index()
-            source_label = "Yahoo + TradingView IDX"
-        elif last_hist_date < today_str and now_wib.weekday() < 5 and now_wib.hour >= 16:
-            close.loc[today_str] = tv_price
-            close = close.sort_index()
-            source_label = "Yahoo + TradingView IDX"
-
-    return close, source_label
+def fetch_historical_series() -> dict[str, pd.Series]:
+    series_map = {}
+    for meta in STOCKS:
+        tk = yf.Ticker(meta["symbol"])
+        hist = tk.history(start=START_DATE, auto_adjust=False)
+        if hist.empty or "Close" not in hist.columns:
+            raise RuntimeError(f"Data historis kosong untuk {meta['symbol']}")
+        close = hist["Close"].dropna().copy()
+        hist_idx = pd.to_datetime(close.index)
+        if hist_idx.tz is not None:
+            hist_idx = hist_idx.tz_convert("Asia/Jakarta")
+        close.index = hist_idx.strftime("%Y-%m-%d")
+        close = close[~close.index.duplicated(keep="last")].sort_index()
+        series_map[meta["ticker"]] = close
+    return series_map
 
 
-def build_stock_metrics(meta: dict, tv_quotes: dict) -> dict:
+def build_stock_metrics(meta: dict, close: pd.Series, source_label: str) -> dict:
     ticker = meta["ticker"]
-    symbol = meta["symbol"]
-    close, data_source = fetch_clean_close(symbol, ticker, tv_quotes)
-
     last_date = str(close.index[-1])
     last_close = float(close.iloc[-1])
     prev_close = float(close.iloc[-2]) if len(close) >= 2 else last_close
@@ -177,13 +211,13 @@ def build_stock_metrics(meta: dict, tv_quotes: dict) -> dict:
     es_idr = -round(v0 * es_99)
     worst_idr = -round(v0 * worst_loss)
 
-    print(f"  -> [{data_source}] {ticker}: Close = {format_idr(last_close)} pada {last_date} ({daily_change_pct:+.2f}%)")
+    print(f"  -> [{source_label}] {ticker}: Close = {format_idr(last_close)} pada {last_date} ({daily_change_pct:+.2f}%)")
 
     return {
         "ticker": ticker,
         "name": meta["name"],
         "color": meta["color"],
-        "dataSource": data_source,
+        "dataSource": source_label,
         "lastDate": last_date,
         "lastClose": last_close,
         "lastCloseFormatted": format_idr(last_close),
@@ -199,48 +233,3 @@ def build_stock_metrics(meta: dict, tv_quotes: dict) -> dict:
         "worstIdr": int(worst_idr),
         "violations": violations_count,
         "testDays": test_days,
-        "lrPof": lr_pof,
-        "pHat": p_hat,
-        "pass": passed,
-        "sigma": round(sigma, 6),
-        "stressScenarios": stress_scenarios,
-        "backtestSeries": backtest_series,
-    }
-
-
-def main():
-    now_wib = datetime.now(WIB).strftime("%Y-%m-%d %H:%M WIB")
-
-    try:
-        tv_quotes = fetch_tradingview_idx_quotes()
-        print(f"Berhasil mengambil {len(tv_quotes)} quote terbaru dari TradingView IDX.")
-    except Exception as e:
-        print(f"Peringatan TradingView IDX: {e}")
-        tv_quotes = {}
-
-    stocks_data = {}
-    latest_dates = []
-
-    for meta in STOCKS:
-        print(f"Memproses {meta['ticker']} ({meta['symbol']})...")
-        stock_entry = build_stock_metrics(meta, tv_quotes)
-        stocks_data[meta["ticker"]] = stock_entry
-        latest_dates.append(stock_entry["lastDate"])
-
-    output = {
-        "generatedAt": now_wib,
-        "source": "IDX (TradingView + Yahoo Finance)",
-        "allSummary": {
-            "latestDate": max(latest_dates) if latest_dates else "-",
-        },
-        "stocks": stocks_data,
-    }
-
-    with open("data.json", "w", encoding="utf-8") as f:
-        json.dump(output, f, indent=2)
-
-    print(f"Selesai! data.json berhasil diperbarui (Close terbaru: {output['allSummary']['latestDate']}).")
-
-
-if __name__ == "__main__":
-    main()
